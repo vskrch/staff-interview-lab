@@ -14,6 +14,7 @@
     "verify": "node scripts/verify.mjs",
     "e2e": "playwright test",
     "smoke:voice": "node scripts/smoke-voice.mjs",
+    "bench": "node scripts/bench.mjs",
     "postinstall": "node scripts/copy-excalidraw-assets.mjs"
   },
   "dependencies": {

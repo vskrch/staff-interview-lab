@@ -22,3 +22,20 @@ describe("smoke:voice", () => {
     expect(result.stderr).toContain("OPENAI_API_KEY");
   });
 });
+
+describe("bench", () => {
+  it("refuses a live run with a zero paid budget before any network call", () => {
+    const result = spawnSync(process.execPath, ["scripts/bench.mjs"], {
+      cwd: process.cwd(),
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PROVIDER_MODE: "live",
+        PAID_TESTS_BUDGET_USD: "0",
+      },
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("PAID_TESTS_BUDGET_USD");
+    expect(result.stdout).not.toContain("http");
+  });
+});
