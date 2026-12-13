@@ -31,6 +31,8 @@ Status values: `todo`, `doing`, `done`, `blocked: <reason>`, `gate: H<n>`.
 
 ## Needs human
 
+- H1 Real voice: after H2, run one 10-minute and one 45-minute voice session in Chrome with a real mic. Paste the Diagnostics latency report into this file and note false triggers or clipped speech. Open; blocked by H2.
+- H5 Security review: before exposing the app beyond this machine. Not needed for local, single-user use. Open.
 - H4 Calibration: run `npm run calibration -- kit <ids…>` on at least 5 ended sessions, have 3 interviewers blind-score them, then `npm run calibration -- compare calibration/scores.json`. The kit omits the evaluator's scores and rationale. Open; the first run also decides whether the rubric needs v2 anchors (TD-18).
 - H2 Paid runs: set `OPENAI_API_KEY` and `PAID_TESTS_BUDGET_USD` in `.env.local` when you are ready to fund the paid voice smoke after T13b and the T14 benchmark. Open.
 - H6 TTS shutdown: `gpt-4o-mini-tts` (SPEC §12 default) shuts down 2027-01-06. The replacement is Realtime TTS, which changes the §9 server-proxied PCM path. A human must decide whether to accept that change before the shutdown; T13b re-checks the docs at build time. Open, not blocking P0.
