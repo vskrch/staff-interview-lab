@@ -43,7 +43,7 @@ from [`lib/providers/capabilities.ts`](../lib/providers/capabilities.ts).
 
 ## Verification
 
-- `npm run verify`: green in 91.8 s on the main tree (limit 10 minutes); the
+- `npm run verify`: green in 86.3 s on the main tree (limit 10 minutes); the
   P0 fresh-clone run was green in 76.2 s.
 - Jest: 577 tests, 44 suites, 20 snapshots.
 - Playwright: 16 tests: 12 Chromium (mocks), 2 Firefox and 2 WebKit,

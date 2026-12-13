@@ -93,7 +93,7 @@ Scope: product-quality redesign of every screen, live microphone monitoring and 
 - Fixed a real CSP bug found by the screenshot pass: `/sessions` was prerendered static, so its script tags carried a build-time nonce while middleware issued a fresh one. Every chunk was blocked and history stayed on "Loading...". `app/sessions/layout.tsx` now forces the route dynamic.
 - Restored test-owned accessible copy while keeping the new design: `Daily budget left: $`, `Guided (hints)`, `Guided session: N hints.`, `Unrepaired`, `VAD hangover: N ms`, and the `Drill: sizing and communication` heading.
 - Setup radios use a full-label invisible input; the prior `sr-only` input was intercepted by label content and could not be checked by Playwright. Voice is the default channel when available.
-- Evidence: `npm run verify` green in 91.8 s — typecheck, lint, format, Jest 577/577 in 44 suites with 20 snapshots, Python oracle 5/5, 12 cards clean, build under egress guard with 0 connections, bundle secret scan clean, annotations clean, Playwright 16/16 (12 Chromium, 2 Firefox, 2 WebKit) and e2e server egress clean. `npm run docs:screenshots` wrote setup, interview, debrief, replay, guided, drill and history after the CSP fix.
+- Evidence: `npm run verify` green in 86.3 s — typecheck, lint, format, Jest 577/577 in 44 suites with 20 snapshots, Python oracle 5/5, 12 cards clean, build under egress guard with 0 connections, bundle secret scan clean, annotations clean, Playwright 16/16 (12 Chromium, 2 Firefox, 2 WebKit) and e2e server egress clean. `npm run docs:screenshots` wrote setup, interview, debrief, replay, guided, drill and history after the CSP fix.
 
 ## Review hardening pass (post-P1)
 
@@ -103,7 +103,7 @@ Three independent read-only reviews (voice lifecycle, accessibility, CSP) and th
 - Accessibility: Space no longer hijacks focused buttons/links, the scenario list is focusable, replay arrows yield to the focused transcript, the room has an h1, active-time/spend roles are valid, dimension scores have an h2, session rows expose level/score/date context, focus rings are visible and labels are 11px. Axe now gates moderate findings too; the third-party Excalidraw canvas is explicitly excluded (TD-22).
 - CSP: `app/not-found.tsx` forces per-request rendering; the build shows `ƒ /_not-found`. Direct visits to debrief, replay and a 404 are covered by e2e.
 - Performance: the analyser block matches the VAD frame (no growing pending buffer), the tap is zero-gain, the meter updates at 20 Hz, and the whiteboard is memoized against clock/level renders.
-- Evidence: `npm run verify` green in 91.8 s — Jest 577/577 in 44 suites with 20 snapshots, 16/16 Playwright (12 Chromium, 2 Firefox, 2 WebKit), build/egress/secret/annotation checks clean. `npx playwright test --project=chromium` 12/12 after the stricter axe gate.
+- Evidence: `npm run verify` green in 86.3 s — Jest 577/577 in 44 suites with 20 snapshots, 16/16 Playwright (12 Chromium, 2 Firefox, 2 WebKit), build/egress/secret/annotation checks clean. `npx playwright test --project=chromium` 12/12 after the stricter axe gate.
 
 ## Paid spend
 
