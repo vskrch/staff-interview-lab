@@ -22,6 +22,7 @@ export interface Runtime {
   sessionBudgetUsd: number;
   dailyBudgetUsd: number;
   transcribeModel: string;
+  ttsModel: string;
   apiKey: string | null;
   decisionModel: string;
   evaluatorModel: string;
@@ -81,6 +82,7 @@ export function getRuntime(): Runtime {
     sessionBudgetUsd: env.SESSION_BUDGET_USD,
     dailyBudgetUsd: env.DAILY_BUDGET_USD,
     transcribeModel: env.TRANSCRIBE_MODEL,
+    ttsModel: env.TTS_MODEL,
     apiKey: env.OPENAI_API_KEY ?? null,
     decisionModel,
     evaluatorModel,

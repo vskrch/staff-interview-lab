@@ -45,6 +45,7 @@ export interface ScriptedStep {
   candidate?: string;
   speech?: { from: string; to: string };
   diagram?: DiagramOp[];
+  providerEvent?: { kind: string; detail: Record<string, unknown> };
   pause?: "candidate" | "recovery";
   resume?: boolean;
   turn?: {
@@ -289,6 +290,7 @@ export async function runScriptedCase(
     sessionBudgetUsd: 3,
     dailyBudgetUsd: 10,
     transcribeModel: "gpt-live-transcribe",
+    ttsModel: "gpt-4o-mini-tts",
     apiKey: null,
     evaluatorModel: "mock",
     providerMode: "mock",
@@ -365,6 +367,9 @@ export async function runScriptedCase(
         startedAt: at,
         endedAt: at,
       });
+    }
+    if (step.providerEvent) {
+      await append("provider_event", step.providerEvent);
     }
     if (step.diagram) {
       scene = applyDiagramOps(scene, step.diagram);

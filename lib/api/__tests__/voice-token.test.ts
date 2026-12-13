@@ -40,6 +40,7 @@ function install(): Harness {
     sessionBudgetUsd: 3,
     dailyBudgetUsd: 10,
     transcribeModel: "gpt-live-transcribe",
+    ttsModel: "gpt-4o-mini-tts",
     apiKey: null,
     evaluatorModel: "mock",
     providerMode: "mock",

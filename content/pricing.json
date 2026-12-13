@@ -24,6 +24,7 @@
     "gpt-4o-mini-tts": {
       "textInputPer1M": 0.6,
       "audioOutputPer1M": 12.0,
+      "audioPerMin": 0.015,
       "source": "https://developers.openai.com/api/docs/pricing",
       "checked": "2026-12-12",
       "shutdown": "2027-01-06"

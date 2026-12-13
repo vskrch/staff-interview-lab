@@ -33,6 +33,7 @@ import {
   type MockEars,
 } from "@/lib/client/ears";
 import { liveEars } from "@/lib/client/openai-ears";
+import { createWebAudioSink, MouthController } from "@/lib/client/mouth";
 import { Whiteboard } from "./whiteboard";
 import type { DiagramRevision } from "@/lib/interview/types";
 import { interviewerUnavailable } from "@/lib/interview/health";
@@ -86,7 +87,13 @@ function clock(ms: number): string {
   return `${minutes}:${seconds}`;
 }
 
-export function InterviewClient({ sessionId }: { sessionId: string }) {
+export function InterviewClient({
+  sessionId,
+  hangoverMs,
+}: {
+  sessionId: string;
+  hangoverMs: number;
+}) {
   const router = useRouter();
   const [view, setView] = useState<SessionView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -100,6 +107,14 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const mockEarsRef = useRef<MockEars | null>(null);
   const liveEarsRef = useRef<EarsController | null>(null);
+  const mouthRef = useRef<MouthController | null>(null);
+  const spokenRef = useRef<Set<string>>(new Set());
+  const speakFromRef = useRef(0);
+  const voiceTimingRef = useRef<{
+    stoppedAt: number;
+    transcriptAt: number;
+  } | null>(null);
+  const [repeatTarget, setRepeatTarget] = useState<string | null>(null);
   const holdStartRef = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -139,7 +154,9 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
     if (busyRef.current || !view || view.state.status !== "active") return;
     busyRef.current = true;
     try {
-      await runTurn(sessionId, {});
+      await runTurn(sessionId, {
+        interviewerSpeaking: mouthRef.current?.playing ?? false,
+      });
       await refresh();
     } catch {
       // The next tick retries; the gate keeps running.
@@ -209,6 +226,10 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
       const startedAt = holdStartRef.current
         ? new Date(holdStartRef.current).toISOString()
         : endedAt;
+      voiceTimingRef.current = {
+        stoppedAt: holdStartRef.current || Date.now(),
+        transcriptAt: Date.now(),
+      };
       void appendWithRetry("candidate_turn", {
         text,
         source: "voice",
@@ -227,10 +248,30 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
     inputRef.current?.focus();
   }, []);
 
+  function ensureMouth(): MouthController {
+    if (!mouthRef.current) {
+      mouthRef.current = new MouthController({
+        sessionId,
+        createSink: () => createWebAudioSink(),
+        hooks: {
+          onDisabled: () => {
+            setVoiceNote("Audio is unavailable; keep going in text.");
+            inputRef.current?.focus();
+          },
+        },
+      });
+    }
+    return mouthRef.current;
+  }
+
   async function enableVoice() {
     setBusy(true);
     setVoiceNote(null);
     try {
+      if (view?.state.config.input === "voice") {
+        ensureMouth();
+        speakFromRef.current = view.state.version;
+      }
       const token = await voiceToken(sessionId);
       if (token.mode === "mock") {
         const ears = createMockEars(submitVoice);
@@ -306,6 +347,7 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
       await appendWithRetry("paused", { reason: "candidate" });
       mockEarsRef.current?.stop();
       liveEarsRef.current?.pause();
+      mouthRef.current?.stop();
       setVoice("off");
       setVoiceNote("Voice paused with the session.");
     } catch (cause) {
@@ -337,6 +379,7 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
     try {
       mockEarsRef.current?.stop();
       liveEarsRef.current?.stop();
+      mouthRef.current?.stop();
       await appendWithRetry("ended", { reason: "candidate" });
       router.push(`/sessions/${sessionId}`);
     } catch (cause) {
@@ -361,6 +404,49 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
       setBusy(false);
     }
   }
+
+  useEffect(() => {
+    if (!view || voice !== "ready") return;
+    const next = [...view.events]
+      .reverse()
+      .find(
+        (event) =>
+          (event.type === "interviewer_turn" || event.type === "hint_given") &&
+          event.sequence > speakFromRef.current,
+      );
+    console.log(
+      "speak-next",
+      next?.sequence,
+      next && spokenRef.current.has(next.eventId),
+    );
+    if (!next || spokenRef.current.has(next.eventId)) return;
+    spokenRef.current.add(next.eventId);
+    setRepeatTarget(next.eventId);
+    const mouth = mouthRef.current;
+    if (!mouth || mouth.disabled) return;
+    const timing = voiceTimingRef.current;
+    voiceTimingRef.current = null;
+    void mouth.speak(next.eventId).then((spoke) => {
+      if (!spoke || !timing) return;
+      const now = Date.now();
+      void appendWithRetry("provider_event", {
+        kind: "latency",
+        detail: {
+          stage: "voiceTurn",
+          speechStoppedToTranscriptMs: Math.max(
+            0,
+            timing.transcriptAt - timing.stoppedAt,
+          ),
+          transcriptToDecisionMs: Math.max(0, now - timing.transcriptAt),
+          decisionToAudioMs: 0,
+          totalMs: Math.max(0, now - timing.stoppedAt),
+          vadHangoverMs: hangoverMs,
+        },
+      });
+    });
+    // appendWithRetry reads the current view; a new view re-creates it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- view is the dependency
+  }, [hangoverMs, sessionId, view, voice]);
 
   const onRevision = useCallback(
     (revision: DiagramRevision) => {
@@ -446,6 +532,18 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
         >
           Ready for a question
         </Button>
+        {view?.state.config.input === "voice" ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              if (repeatTarget) void mouthRef.current?.speak(repeatTarget);
+            }}
+            disabled={!repeatTarget || busy || status !== "active"}
+          >
+            Repeat
+          </Button>
+        ) : null}
         {view?.state.config.input === "voice" && voice !== "ready" ? (
           <Button
             variant="outline"
@@ -574,6 +672,13 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
               placeholder="Type your answer"
               value={draft}
               onChange={(event) => {
+                if (mouthRef.current?.playing) {
+                  const playedMs = mouthRef.current.stop();
+                  void appendWithRetry("provider_event", {
+                    kind: "interrupted",
+                    detail: { playedMs },
+                  });
+                }
                 setDraft(event.target.value);
               }}
               disabled={busy || status !== "active"}

@@ -45,7 +45,7 @@ export function totalDurationMs(chunks: readonly PcmChunk[]): number {
  * Divide by 32768 so -32768 maps to exactly -1 and 32767 stays below 1; a
  * trailing odd byte is ignored.
  */
-export function pcm16ToFloat32(buffer: ArrayBuffer): Float32Array {
+export function pcm16ToFloat32(buffer: ArrayBuffer): Float32Array<ArrayBuffer> {
   const sampleCount = Math.floor(buffer.byteLength / 2);
   const view = new DataView(buffer);
   const samples = new Float32Array(sampleCount);

@@ -544,6 +544,75 @@ test("push-to-talk commits one turn and stores no audio", async ({ page }) => {
   });
   await expect(transcript).toContainText("Interviewer:", { timeout: 20_000 });
 
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(async (id: string) => {
+          const clientId =
+            sessionStorage.getItem("interview-lab-client-id") ?? "";
+          const response = await fetch(
+            `/api/sessions/${id}?clientId=${clientId}`,
+          );
+          const body = (await response.json()) as {
+            events: {
+              type: string;
+              payload: { kind?: string; detail?: { stage?: string } };
+            }[];
+          };
+          return body.events.some(
+            (event) =>
+              event.type === "provider_event" &&
+              event.payload.kind === "latency" &&
+              event.payload.detail?.stage === "voiceTurn",
+          );
+        }, sessionId),
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+
+  const input = page.getByLabel("Your answer");
+  await input.fill("x");
+  await input.fill("");
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(async (id: string) => {
+          const clientId =
+            sessionStorage.getItem("interview-lab-client-id") ?? "";
+          const response = await fetch(
+            `/api/sessions/${id}?clientId=${clientId}`,
+          );
+          const body = (await response.json()) as {
+            events: { type: string; payload: { kind?: string } }[];
+          };
+          return body.events.some(
+            (event) =>
+              event.type === "provider_event" &&
+              event.payload.kind === "interrupted",
+          );
+        }, sessionId),
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+
+  await page.getByRole("button", { name: "Repeat" }).click();
+  const interviewerBefore = await page.evaluate(async (id: string) => {
+    const clientId = sessionStorage.getItem("interview-lab-client-id") ?? "";
+    const response = await fetch(`/api/sessions/${id}?clientId=${clientId}`);
+    const body = (await response.json()) as { events: { type: string }[] };
+    return body.events.filter((event) => event.type === "interviewer_turn")
+      .length;
+  }, sessionId);
+  await page.waitForTimeout(500);
+  const interviewerAfter = await page.evaluate(async (id: string) => {
+    const clientId = sessionStorage.getItem("interview-lab-client-id") ?? "";
+    const response = await fetch(`/api/sessions/${id}?clientId=${clientId}`);
+    const body = (await response.json()) as { events: { type: string }[] };
+    return body.events.filter((event) => event.type === "interviewer_turn")
+      .length;
+  }, sessionId);
+  expect(interviewerAfter).toBe(interviewerBefore);
+
   await page.getByRole("button", { name: "Pause" }).click();
   await expect(page.getByText("Voice paused with the session.")).toBeVisible();
   await page.getByRole("button", { name: "Resume" }).click();
@@ -561,6 +630,15 @@ test("push-to-talk commits one turn and stores no audio", async ({ page }) => {
     ).length;
   }, sessionId);
   expect(turns).toBe(1);
+
+  await page.getByRole("button", { name: "End", exact: true }).click();
+  await page.getByRole("button", { name: "End session" }).click();
+  await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("heading", { name: "Debrief" })).toBeVisible();
+  await expect(page.getByText(/VAD hangover: 700 ms/)).toBeVisible();
+  await expect(page.getByText(/total: p50 \d+ ms/)).toBeVisible({
+    timeout: 20_000,
+  });
 
   const files = walk(join(tmpdir(), "interview-lab-e2e-data"));
   expect(files.length).toBeGreaterThan(0);

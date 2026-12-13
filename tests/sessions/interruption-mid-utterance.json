@@ -1,0 +1,63 @@
+{
+  "id": "interruption-mid-utterance",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 45,
+  "steps": [
+    {
+      "at": "00:20",
+      "candidate": "The delivery worker calls each endpoint and retries when the call fails."
+    },
+    {
+      "at": "00:25",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "What stops one slow tenant from delaying everyone else?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "isolation"
+      },
+      "expect": {
+        "gate": "turn",
+        "interviewer": true
+      }
+    },
+    {
+      "at": "00:28",
+      "providerEvent": {
+        "kind": "interrupted",
+        "detail": { "playedMs": 420 }
+      }
+    },
+    {
+      "at": "00:40",
+      "candidate": "Delivery is isolated per tenant with separate queues and worker pools."
+    },
+    {
+      "at": "00:45",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "How do you keep the per-tenant queues fair under a burst?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "overload"
+      },
+      "expect": {
+        "gate": "turn",
+        "interviewer": true
+      }
+    }
+  ],
+  "end": {
+    "counts": {
+      "provider_event": 1,
+      "interviewer_turn": 3,
+      "candidate_turn": 2
+    },
+    "state": {
+      "status": "active"
+    }
+  }
+}

@@ -136,7 +136,55 @@ function ScoreCard({ assessment }: { assessment: AssessmentView }) {
   );
 }
 
-export function DebriefClient({ sessionId }: { sessionId: string }) {
+function percentile(values: number[], fraction: number): number {
+  if (values.length === 0) return 0;
+  const sorted = [...values].sort((a, b) => a - b);
+  const index = Math.min(
+    sorted.length - 1,
+    Math.max(0, Math.ceil(fraction * sorted.length) - 1),
+  );
+  return sorted[index] ?? 0;
+}
+
+interface LatencyStage {
+  key: string;
+  label: string;
+}
+
+const LATENCY_STAGES: LatencyStage[] = [
+  { key: "speechStoppedToTranscriptMs", label: "speech to transcript" },
+  { key: "transcriptToDecisionMs", label: "transcript to decision" },
+  { key: "decisionToAudioMs", label: "decision to audio" },
+  { key: "totalMs", label: "total" },
+];
+
+function latencyDetails(
+  events: { type: string; payload: Record<string, unknown> }[],
+): Record<string, number>[] {
+  const out: Record<string, number>[] = [];
+  for (const event of events) {
+    if (event.type !== "provider_event" || event.payload.kind !== "latency") {
+      continue;
+    }
+    const detail = event.payload.detail as Record<string, unknown> | undefined;
+    if (!detail || detail.stage !== "voiceTurn") continue;
+    const numbers: Record<string, number> = {};
+    for (const stage of LATENCY_STAGES) {
+      const value = detail[stage.key];
+      if (typeof value === "number") numbers[stage.key] = value;
+    }
+    out.push(numbers);
+  }
+  return out;
+}
+
+export function DebriefClient({
+  sessionId,
+  hangoverMs,
+}: {
+  sessionId: string;
+  hangoverMs: number;
+}) {
   const router = useRouter();
   const [view, setView] = useState<SessionView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -228,6 +276,7 @@ export function DebriefClient({ sessionId }: { sessionId: string }) {
 
   const transcript = transcriptOf(view.events);
   const assessment = view.state.assessment;
+  const latencies = latencyDetails(view.events);
 
   return (
     <main className="mx-auto flex max-w-4xl flex-col gap-6 px-6 py-10">
@@ -349,8 +398,48 @@ export function DebriefClient({ sessionId }: { sessionId: string }) {
                 event.payload.kind === "reconnect",
             ).length
           }
+          . Fallbacks:{" "}
+          {
+            view.events.filter(
+              (event) =>
+                event.type === "provider_event" &&
+                event.payload.kind === "fallback_to_text",
+            ).length
+          }
+          . Interruptions:{" "}
+          {
+            view.events.filter(
+              (event) =>
+                event.type === "provider_event" &&
+                event.payload.kind === "interrupted",
+            ).length
+          }
           .
         </p>
+        <p className="text-sm text-muted-foreground">
+          VAD hangover: {hangoverMs} ms.
+        </p>
+        {latencies.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No voice turns measured in this session.
+          </p>
+        ) : (
+          <ul className="text-sm text-muted-foreground">
+            {LATENCY_STAGES.map((stage) => {
+              const values = latencies
+                .map((entry) => entry[stage.key])
+                .filter((value): value is number => value !== undefined);
+              if (values.length === 0) return null;
+              return (
+                <li key={stage.key}>
+                  {stage.label}: p50 {Math.round(percentile(values, 0.5))} ms,
+                  p95 {Math.round(percentile(values, 0.95))} ms over{" "}
+                  {values.length} turns.
+                </li>
+              );
+            })}
+          </ul>
+        )}
         {stalePrices.length > 0 ? (
           <p role="status" className="text-sm text-amber-700">
             Price data is stale (checked {stalePrices[0]?.checked},{" "}

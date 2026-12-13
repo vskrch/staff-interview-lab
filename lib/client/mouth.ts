@@ -1,0 +1,175 @@
+/**
+ * Mouth (SPEC §9): asks the server to speak one stored interviewer utterance,
+ * then schedules the returned PCM on a back-to-back Web Audio timeline.
+ *
+ * The transport and the audio sink are injected so interruption, Repeat and the
+ * three-failure cutoff are testable without a browser audio device.
+ */
+import { pcm16ToFloat32 } from "@/lib/interview/pcm";
+
+export interface MouthSink {
+  currentTimeMs(): number;
+  /** Schedule samples at an absolute sink time; returns their duration. */
+  schedule(samples: Float32Array<ArrayBuffer>, atMs: number): number;
+  stop(): void;
+}
+
+export interface MouthHooks {
+  onEvent?: (
+    kind: "audioStarted" | "audioEnded" | "error" | "disabled",
+    detail: Record<string, unknown>,
+  ) => void;
+  onDisabled?: () => void;
+}
+
+export class MouthController {
+  private readonly fetchImpl: typeof fetch;
+  private readonly sink: MouthSink;
+  private timer: ReturnType<typeof setTimeout> | null = null;
+  private startedAtMs = 0;
+  playing = false;
+  disabled = false;
+  lastEventId: string | null = null;
+
+  constructor(
+    private readonly input: {
+      sessionId: string;
+      createSink: () => MouthSink;
+      fetchImpl?: typeof fetch;
+      hooks?: MouthHooks;
+    },
+  ) {
+    this.fetchImpl = input.fetchImpl ?? ((...args) => fetch(...args));
+    this.sink = input.createSink();
+  }
+
+  private emit(
+    kind: "audioStarted" | "audioEnded" | "error" | "disabled",
+    detail: Record<string, unknown>,
+  ): void {
+    this.input.hooks?.onEvent?.(kind, detail);
+  }
+
+  private fail(message: string): void {
+    this.emit("error", { stage: "speech", message });
+    this.consecutiveFailures += 1;
+    if (this.consecutiveFailures >= 3 && !this.disabled) {
+      this.disabled = true;
+      this.emit("disabled", { failures: this.consecutiveFailures });
+      this.input.hooks?.onDisabled?.();
+    }
+  }
+
+  private consecutiveFailures = 0;
+
+  /** Speak a stored interviewer turn; replaying the same id is Repeat. */
+  async speak(eventId: string): Promise<boolean> {
+    if (this.disabled) return false;
+    this.stop();
+    this.lastEventId = eventId;
+    try {
+      const response = await this.fetchImpl(
+        `/api/sessions/${this.input.sessionId}/speech`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ eventId }),
+        },
+      );
+      if (!response.ok || !response.body) {
+        this.fail(`Speech failed (${String(response.status)}).`);
+        return false;
+      }
+      const reader = response.body.getReader();
+      let cursorMs = Math.max(0, this.sink.currentTimeMs());
+      let scheduledAny = false;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value.byteLength === 0) continue;
+        const samples = pcm16ToFloat32(
+          value.buffer.slice(
+            value.byteOffset,
+            value.byteOffset + value.byteLength,
+          ),
+        );
+        const atMs = Math.max(cursorMs, this.sink.currentTimeMs());
+        const durationMs = this.sink.schedule(samples, atMs);
+        cursorMs = atMs + durationMs;
+        if (!scheduledAny) {
+          scheduledAny = true;
+          this.playing = true;
+          this.startedAtMs = atMs;
+          this.emit("audioStarted", { playedMs: 0 });
+        }
+      }
+      this.consecutiveFailures = 0;
+      if (!scheduledAny) {
+        this.playing = false;
+        this.emit("audioEnded", { playedMs: 0 });
+        return false;
+      }
+      const remaining = Math.max(0, cursorMs - this.sink.currentTimeMs());
+      this.timer = setTimeout(() => {
+        this.playing = false;
+        this.timer = null;
+        this.emit("audioEnded", { playedMs: remaining });
+      }, remaining);
+      return true;
+    } catch (error) {
+      this.playing = false;
+      this.fail(error instanceof Error ? error.message : "Speech failed");
+      return false;
+    }
+  }
+
+  /** Stop playback now; returns the milliseconds actually heard. */
+  stop(): number {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    this.sink.stop();
+    const played = this.playing
+      ? Math.max(0, this.sink.currentTimeMs() - this.startedAtMs)
+      : 0;
+    this.playing = false;
+    return Math.round(played);
+  }
+}
+
+/** The browser sink: one AudioContext at the TTS sample rate, 24 kHz. */
+export function createWebAudioSink(): MouthSink {
+  if (!("AudioContext" in window)) {
+    throw new Error("This browser cannot play audio.");
+  }
+  const context = new AudioContext({ sampleRate: 24_000 });
+  void context.resume().catch(() => undefined);
+  let live: AudioBufferSourceNode[] = [];
+  return {
+    currentTimeMs: () => context.currentTime * 1000,
+    schedule: (samples, atMs) => {
+      const buffer = context.createBuffer(1, samples.length, 24_000);
+      buffer.copyToChannel(samples, 0);
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(context.destination);
+      source.start(Math.max(context.currentTime, atMs / 1000));
+      live.push(source);
+      source.onended = () => {
+        live = live.filter((candidate) => candidate !== source);
+      };
+      return (samples.length / 24_000) * 1000;
+    },
+    stop: () => {
+      for (const source of live) {
+        try {
+          source.stop();
+        } catch {
+          // Already stopped.
+        }
+      }
+      live = [];
+    },
+  };
+}
