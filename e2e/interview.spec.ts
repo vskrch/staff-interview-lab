@@ -1,5 +1,11 @@
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, test, type Page } from "@playwright/test";
@@ -496,5 +502,75 @@ test("the P0 journey: drawing, debrief, both exports, a server restart and delet
   expect(existsSync(join(dataDir, `${sessionId}.jsonl`))).toBe(false);
   await expectNoSeriousAxe(page);
 
+  expect(foreign).toEqual([]);
+});
+
+function walk(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry);
+    if (statSync(full).isDirectory()) out.push(...walk(full));
+    else out.push(full);
+  }
+  return out;
+}
+
+test("push-to-talk commits one turn and stores no audio", async ({ page }) => {
+  const foreign: string[] = [];
+  const leaks: string[] = [];
+  await guardEgress(page, foreign);
+  page.on("request", (request) => {
+    const haystack = `${request.url()} ${JSON.stringify(request.headers())} ${request.postData() ?? ""}`;
+    if (/sk-[A-Za-z0-9_-]{20,}/.test(haystack)) leaks.push(request.url());
+  });
+
+  await page.goto("/");
+  await page.getByRole("radio", { name: "Voice", exact: true }).check();
+  await page.getByRole("button", { name: "Start interview" }).click();
+  await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
+  const sessionId = page.url().split("/").pop() ?? "";
+
+  await page.getByRole("button", { name: "Enable voice" }).click();
+  await expect(page.getByText(/Voice ready \(mock\)/)).toBeVisible();
+  await page.locator("body").press("Escape");
+
+  await page.keyboard.down("Space");
+  await page.waitForTimeout(300);
+  await page.keyboard.up("Space");
+
+  const transcript = page.getByLabel("Transcript");
+  await expect(transcript).toContainText("mock spoken answer", {
+    timeout: 20_000,
+  });
+  await expect(transcript).toContainText("Interviewer:", { timeout: 20_000 });
+
+  await page.getByRole("button", { name: "Pause" }).click();
+  await expect(page.getByText("Voice paused with the session.")).toBeVisible();
+  await page.getByRole("button", { name: "Resume" }).click();
+  await expect(page.getByText("Voice is back.")).toBeVisible();
+
+  const turns = await page.evaluate(async (id: string) => {
+    const clientId = sessionStorage.getItem("interview-lab-client-id") ?? "";
+    const response = await fetch(`/api/sessions/${id}?clientId=${clientId}`);
+    const body = (await response.json()) as {
+      events: { type: string; payload: { source?: string } }[];
+    };
+    return body.events.filter(
+      (event) =>
+        event.type === "candidate_turn" && event.payload.source === "voice",
+    ).length;
+  }, sessionId);
+  expect(turns).toBe(1);
+
+  const files = walk(join(tmpdir(), "interview-lab-e2e-data"));
+  expect(files.length).toBeGreaterThan(0);
+  for (const file of files) {
+    expect(file.endsWith(".jsonl")).toBe(true);
+    const text = readFileSync(file, "utf8");
+    expect(text).not.toContain("data:audio");
+    expect(text).not.toMatch(/"audio"\s*:/);
+  }
+
+  expect(leaks).toEqual([]);
   expect(foreign).toEqual([]);
 });

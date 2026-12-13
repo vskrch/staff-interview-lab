@@ -31,8 +31,11 @@ export function SetupForm({
   const [mode, setMode] = useState<SessionMode>("interview");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [input, setInput] = useState<"text" | "voice">("text");
   const [budget, setBudget] = useState<{
     availableUsd: number;
+    voiceAvailable: boolean;
+    voiceUnavailableReason: string | null;
     stalePrices: { model: string; checked: string; ageDays: number }[];
   } | null>(null);
 
@@ -54,7 +57,7 @@ export function SetupForm({
         cardId,
         level,
         durationMin: duration,
-        input: "text",
+        input,
         mode,
       });
       router.push(`/interview/${created.sessionId}`);
@@ -189,12 +192,47 @@ export function SetupForm({
           </div>
         </fieldset>
 
-        <div className="flex flex-col gap-2">
-          <span className="text-sm font-medium">Input</span>
-          <p className="text-sm text-muted-foreground">
-            Text for now. Voice is unavailable in this build.
-          </p>
-        </div>
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-sm font-medium">Input</legend>
+          <div className="flex flex-wrap gap-3">
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="input"
+                value="text"
+                checked={input === "text"}
+                onChange={() => {
+                  setInput("text");
+                }}
+              />
+              Text
+            </label>
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="radio"
+                name="input"
+                value="voice"
+                checked={input === "voice"}
+                disabled={budget !== null && !budget.voiceAvailable}
+                onChange={() => {
+                  setInput("voice");
+                }}
+              />
+              Voice
+            </label>
+          </div>
+          {budget && !budget.voiceAvailable ? (
+            <p role="status" className="text-sm text-muted-foreground">
+              Voice is off: {budget.voiceUnavailableReason} Text works as usual.
+            </p>
+          ) : null}
+          {input === "voice" ? (
+            <p className="text-sm text-muted-foreground">
+              Use headphones so the interviewer voice does not reach the
+              microphone.
+            </p>
+          ) : null}
+        </fieldset>
 
         <p className="text-sm text-muted-foreground">
           Transcripts stay on this machine. Audio is not recorded.

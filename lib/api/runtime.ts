@@ -21,6 +21,8 @@ export interface Runtime {
   evaluator: TextModel;
   sessionBudgetUsd: number;
   dailyBudgetUsd: number;
+  transcribeModel: string;
+  apiKey: string | null;
   decisionModel: string;
   evaluatorModel: string;
   providerMode: "live" | "mock";
@@ -78,6 +80,8 @@ export function getRuntime(): Runtime {
     evaluator,
     sessionBudgetUsd: env.SESSION_BUDGET_USD,
     dailyBudgetUsd: env.DAILY_BUDGET_USD,
+    transcribeModel: env.TRANSCRIBE_MODEL,
+    apiKey: env.OPENAI_API_KEY ?? null,
     decisionModel,
     evaluatorModel,
     providerMode: env.PROVIDER_MODE,

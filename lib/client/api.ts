@@ -173,9 +173,24 @@ export async function fetchBudget(): Promise<{
   dailySpendUsd: number;
   availableUsd: number;
   sessionBudgetUsd: number;
+  providerMode: "live" | "mock";
+  voiceAvailable: boolean;
+  voiceUnavailableReason: string | null;
   stalePrices: { model: string; checked: string; ageDays: number }[];
 }> {
   return request("/api/budget");
+}
+
+export interface VoiceTokenView {
+  mode: "live" | "mock";
+  token: string | null;
+  expiresAt: string | null;
+  model: string;
+  keywords: string[];
+}
+
+export async function voiceToken(id: string): Promise<VoiceTokenView> {
+  return request(`/api/sessions/${id}/voice-token`, { method: "POST" });
 }
 
 export async function deleteSession(id: string): Promise<void> {

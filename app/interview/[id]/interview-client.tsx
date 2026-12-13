@@ -22,9 +22,17 @@ import {
   appendEvent,
   fetchSession,
   runTurn,
+  voiceToken,
   type LedgerEvent,
   type SessionView,
 } from "@/lib/client/api";
+import {
+  createMockEars,
+  requestMicrophone,
+  type EarsController,
+  type MockEars,
+} from "@/lib/client/ears";
+import { liveEars } from "@/lib/client/openai-ears";
 import { Whiteboard } from "./whiteboard";
 import type { DiagramRevision } from "@/lib/interview/types";
 import { interviewerUnavailable } from "@/lib/interview/health";
@@ -86,8 +94,13 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
   const [busy, setBusy] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [notice, setNotice] = useState<string | null>(null);
+  const [voice, setVoice] = useState<"off" | "ready" | "failed">("off");
+  const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const busyRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const mockEarsRef = useRef<MockEars | null>(null);
+  const liveEarsRef = useRef<EarsController | null>(null);
+  const holdStartRef = useRef(0);
 
   const refresh = useCallback(async () => {
     try {
@@ -190,10 +203,111 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
     }
   }
 
+  const submitVoice = useCallback(
+    (text: string) => {
+      const endedAt = new Date().toISOString();
+      const startedAt = holdStartRef.current
+        ? new Date(holdStartRef.current).toISOString()
+        : endedAt;
+      void appendWithRetry("candidate_turn", {
+        text,
+        source: "voice",
+        startedAt,
+        endedAt,
+      });
+    },
+    // appendWithRetry reads the current view; a new view re-creates it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- view is the dependency
+    [view],
+  );
+
+  const voiceFallback = useCallback((reason: string) => {
+    setVoice("failed");
+    setVoiceNote(`Voice stopped (${reason}). Type your answer instead.`);
+    inputRef.current?.focus();
+  }, []);
+
+  async function enableVoice() {
+    setBusy(true);
+    setVoiceNote(null);
+    try {
+      const token = await voiceToken(sessionId);
+      if (token.mode === "mock") {
+        const ears = createMockEars(submitVoice);
+        ears.start();
+        mockEarsRef.current = ears;
+      } else {
+        const ears = liveEars({
+          mintToken: async () => {
+            const next = await voiceToken(sessionId);
+            return next.token ? { token: next.token, model: next.model } : null;
+          },
+          getStream: () => requestMicrophone(),
+          onTranscript: submitVoice,
+          onFallback: voiceFallback,
+        });
+        liveEarsRef.current = ears;
+        await ears.start();
+      }
+      setVoice("ready");
+      setVoiceNote(
+        token.mode === "mock"
+          ? "Voice ready (mock). Hold Space to talk."
+          : "Voice listening. Wear headphones to avoid echo.",
+      );
+    } catch (cause) {
+      setVoice("failed");
+      setVoiceNote(
+        cause instanceof Error ? cause.message : "Voice could not start",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    if (voice !== "ready" || status !== "active") return;
+    const typing = (target: EventTarget | null): boolean =>
+      target instanceof HTMLElement &&
+      target.closest("input, textarea, select, [contenteditable='true']") !==
+        null;
+    const down = (event: KeyboardEvent) => {
+      if (event.code !== "Space" || event.repeat || typing(event.target))
+        return;
+      event.preventDefault();
+      holdStartRef.current = Date.now();
+      mockEarsRef.current?.begin();
+    };
+    const up = (event: KeyboardEvent) => {
+      if (event.code !== "Space" || typing(event.target)) return;
+      if (!mockEarsRef.current) return;
+      event.preventDefault();
+      mockEarsRef.current.end();
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+  }, [voice, status]);
+
+  useEffect(
+    () => () => {
+      mockEarsRef.current?.stop();
+      liveEarsRef.current?.stop();
+    },
+    [],
+  );
+
   async function pause() {
     setBusy(true);
     try {
       await appendWithRetry("paused", { reason: "candidate" });
+      mockEarsRef.current?.stop();
+      liveEarsRef.current?.pause();
+      setVoice("off");
+      setVoiceNote("Voice paused with the session.");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not pause");
     } finally {
@@ -205,6 +319,12 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
     setBusy(true);
     try {
       await appendWithRetry("resumed", {});
+      mockEarsRef.current?.start();
+      void liveEarsRef.current?.resume();
+      if (mockEarsRef.current || liveEarsRef.current) {
+        setVoice("ready");
+        setVoiceNote("Voice is back.");
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not resume");
     } finally {
@@ -215,6 +335,8 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
   async function end() {
     setBusy(true);
     try {
+      mockEarsRef.current?.stop();
+      liveEarsRef.current?.stop();
       await appendWithRetry("ended", { reason: "candidate" });
       router.push(`/sessions/${sessionId}`);
     } catch (cause) {
@@ -324,6 +446,16 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
         >
           Ready for a question
         </Button>
+        {view?.state.config.input === "voice" && voice !== "ready" ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void enableVoice()}
+            disabled={busy || status !== "active"}
+          >
+            Enable voice
+          </Button>
+        ) : null}
         <AlertDialog>
           <AlertDialogTrigger asChild>
             <Button
@@ -351,6 +483,15 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
           </AlertDialogContent>
         </AlertDialog>
       </header>
+
+      {voiceNote ? (
+        <p
+          role="status"
+          className="border-b bg-muted px-4 py-2 text-sm text-muted-foreground"
+        >
+          {voiceNote}
+        </p>
+      ) : null}
 
       {unavailable ? (
         <p

@@ -77,6 +77,8 @@ describe("/turn p95 with 10,000 events", () => {
         evaluator: createMockEvaluator(),
         sessionBudgetUsd: 3,
         dailyBudgetUsd: 10,
+        transcribeModel: "gpt-live-transcribe",
+        apiKey: null,
         evaluatorModel: "mock",
         providerMode: "mock",
       });
@@ -145,6 +147,8 @@ describe("/turn p95 with 10,000 events", () => {
         evaluator: createMockEvaluator(),
         sessionBudgetUsd: 3,
         dailyBudgetUsd: 10,
+        transcribeModel: "gpt-live-transcribe",
+        apiKey: null,
         evaluatorModel: "mock",
         providerMode: "mock",
       };

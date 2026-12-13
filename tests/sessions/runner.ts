@@ -288,6 +288,8 @@ export async function runScriptedCase(
     evaluator: createMockEvaluator(),
     sessionBudgetUsd: 3,
     dailyBudgetUsd: 10,
+    transcribeModel: "gpt-live-transcribe",
+    apiKey: null,
     evaluatorModel: "mock",
     providerMode: "mock",
   };
