@@ -1,5 +1,7 @@
 /** The process-wide ledger store, content bundle and turn engine for API routes. */
 import { loadEnv } from "@/lib/env";
+import { createLogger } from "@/lib/logger";
+import { pricingWarning } from "@/lib/interview/budget";
 import { loadContent, type ContentBundle } from "@/lib/interview/content";
 import { createEngine, type Engine } from "@/lib/interview/engine";
 import type { TextModel } from "@/lib/interview/types";
@@ -17,6 +19,8 @@ export interface Runtime {
   store: LedgerStore;
   engine: Engine;
   evaluator: TextModel;
+  sessionBudgetUsd: number;
+  dailyBudgetUsd: number;
   decisionModel: string;
   evaluatorModel: string;
   providerMode: "live" | "mock";
@@ -63,11 +67,17 @@ export function getRuntime(): Runtime {
       reserveUsd: content.pricing.evaluatorReserveUsd,
     },
   });
+  const warning = pricingWarning(content.pricing, new Date());
+  if (warning !== null) {
+    createLogger().warn("pricing_stale", { message: warning });
+  }
   runtime = {
     content,
     store,
     engine,
     evaluator,
+    sessionBudgetUsd: env.SESSION_BUDGET_USD,
+    dailyBudgetUsd: env.DAILY_BUDGET_USD,
     decisionModel,
     evaluatorModel,
     providerMode: env.PROVIDER_MODE,

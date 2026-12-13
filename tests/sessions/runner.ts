@@ -286,6 +286,8 @@ export async function runScriptedCase(
     engine,
     decisionModel: "mock",
     evaluator: createMockEvaluator(),
+    sessionBudgetUsd: 3,
+    dailyBudgetUsd: 10,
     evaluatorModel: "mock",
     providerMode: "mock",
   };

@@ -1,10 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { createSession, type PublicCardView } from "@/lib/client/api";
+import {
+  createSession,
+  fetchBudget,
+  type PublicCardView,
+} from "@/lib/client/api";
 import type { SessionMode } from "@/lib/interview/types";
 
 const LEVELS = [
@@ -27,6 +31,20 @@ export function SetupForm({
   const [mode, setMode] = useState<SessionMode>("interview");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [budget, setBudget] = useState<{
+    availableUsd: number;
+    stalePrices: { model: string; checked: string; ageDays: number }[];
+  } | null>(null);
+
+  useEffect(() => {
+    fetchBudget()
+      .then((result) => {
+        setBudget(result);
+      })
+      .catch(() => {
+        // The budget line is informational; a failure must not block setup.
+      });
+  }, []);
 
   async function start() {
     setPending(true);
@@ -55,6 +73,19 @@ export function SetupForm({
           void start();
         }}
       >
+        {budget ? (
+          <div className="flex flex-col gap-1 text-sm text-muted-foreground">
+            <p>Daily budget left: ${budget.availableUsd.toFixed(2)}</p>
+            {budget.stalePrices.length > 0 ? (
+              <p role="status" className="text-amber-700">
+                Price data is stale for{" "}
+                {budget.stalePrices.map((price) => price.model).join(", ")}.
+                Costs are estimates.
+              </p>
+            ) : null}
+          </div>
+        ) : null}
+
         <fieldset className="flex flex-col gap-2">
           <legend className="text-sm font-medium">Card</legend>
           <div className="flex flex-col gap-2">

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   deleteSession,
+  fetchBudget,
   fetchSession,
   runAssessment,
   type AssessmentView,
@@ -140,6 +141,9 @@ export function DebriefClient({ sessionId }: { sessionId: string }) {
   const [view, setView] = useState<SessionView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [stalePrices, setStalePrices] = useState<
+    { model: string; checked: string; ageDays: number }[]
+  >([]);
   const autoRan = useRef(false);
 
   const load = useCallback(async () => {
@@ -155,6 +159,16 @@ export function DebriefClient({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    fetchBudget()
+      .then((result) => {
+        setStalePrices(result.stalePrices);
+      })
+      .catch(() => {
+        setStalePrices([]);
+      });
+  }, []);
 
   // SPEC §8.1: the assessment runs once the session has ended. A failure
   // leaves the "Assessment pending" card with its Retry button.
@@ -318,6 +332,32 @@ export function DebriefClient({ sessionId }: { sessionId: string }) {
           ) : null}
         </section>
       ) : null}
+
+      <section aria-label="Diagnostics" className="flex flex-col gap-1">
+        <h2 className="text-lg font-semibold">Diagnostics</h2>
+        <p className="text-sm text-muted-foreground">
+          Spend: ${view.state.spendUsd.toFixed(4)}. Rejections:{" "}
+          {
+            view.events.filter((event) => event.type === "decision_rejected")
+              .length
+          }
+          . Reconnects:{" "}
+          {
+            view.events.filter(
+              (event) =>
+                event.type === "provider_event" &&
+                event.payload.kind === "reconnect",
+            ).length
+          }
+          .
+        </p>
+        {stalePrices.length > 0 ? (
+          <p role="status" className="text-sm text-amber-700">
+            Price data is stale (checked {stalePrices[0]?.checked},{" "}
+            {stalePrices[0]?.ageDays} days ago). Costs are estimates.
+          </p>
+        ) : null}
+      </section>
 
       <section aria-label="Transcript">
         <h2 className="mb-2 text-lg font-semibold">Transcript</h2>

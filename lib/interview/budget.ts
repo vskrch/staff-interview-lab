@@ -150,6 +150,18 @@ export function spendOnDay(
 
 export const PRICE_STALE_DAYS = 90;
 
+/** Human-readable TD-7 warning for startup logs and Diagnostics. */
+export function pricingWarning(pricing: Pricing, now: Date): string | null {
+  const stale = stalePrices(pricing, now);
+  const first = stale[0];
+  if (!first) return null;
+  return `Price data is stale for ${stale
+    .map((price) => price.model)
+    .join(
+      ", ",
+    )} (oldest checked ${first.checked}, ${String(first.ageDays)} days ago). Costs are estimates.`;
+}
+
 export interface StalePrice {
   model: string;
   checked: string;

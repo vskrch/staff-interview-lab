@@ -75,6 +75,8 @@ describe("/turn p95 with 10,000 events", () => {
         }),
         decisionModel: "mock",
         evaluator: createMockEvaluator(),
+        sessionBudgetUsd: 3,
+        dailyBudgetUsd: 10,
         evaluatorModel: "mock",
         providerMode: "mock",
       });
@@ -141,6 +143,8 @@ describe("/turn p95 with 10,000 events", () => {
         }),
         decisionModel: "mock",
         evaluator: createMockEvaluator(),
+        sessionBudgetUsd: 3,
+        dailyBudgetUsd: 10,
         evaluatorModel: "mock",
         providerMode: "mock",
       };

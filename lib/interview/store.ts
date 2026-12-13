@@ -136,6 +136,11 @@ const CLIENT_SET = new Set<string>(CLIENT_EVENT_TYPES);
 export class LedgerStore {
   readonly dir: string;
   private readonly clock: Clock;
+
+  /** The store's clock, so route-level budget math matches ledger time. */
+  now(): Date {
+    return this.clock.now();
+  }
   private readonly logger: StoreLogger;
   private readonly cache = new Map<string, LoadedSession>();
   private readonly locks = new Map<string, Promise<unknown>>();

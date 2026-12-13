@@ -288,6 +288,11 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
         <span className="ml-auto font-mono text-sm" aria-label="Active time">
           {clock(elapsed)}
         </span>
+        {view ? (
+          <span className="font-mono text-sm" aria-label="Session spend">
+            ${view.state.spendUsd.toFixed(3)}
+          </span>
+        ) : null}
         <Badge variant={status === "active" ? "default" : "secondary"}>
           {status}
         </Badge>

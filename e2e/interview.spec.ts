@@ -42,6 +42,7 @@ test("setup to interview to debrief", async ({ page }) => {
   await expect(
     page.getByRole("heading", { name: "Staff Interview Lab" }),
   ).toBeVisible();
+  await expect(page.getByText(/Daily budget left: \$/)).toBeVisible();
   await expectNoSeriousAxe(page);
 
   await page.getByRole("button", { name: "Start interview" }).click();
@@ -49,6 +50,7 @@ test("setup to interview to debrief", async ({ page }) => {
   const sessionUrl = new URL(page.url());
 
   await expect(page.getByText("Mock provider")).toBeVisible();
+  await expect(page.getByLabel("Session spend")).toBeVisible();
   const transcript = page.getByLabel("Transcript");
   await expect(transcript).toContainText("Take a moment");
   await expectNoSeriousAxe(page);
@@ -342,6 +344,7 @@ test("an ended whiteboard session shows a read-only final diagram and a sparse d
     page.getByText(/Not enough evidence for an overall score/),
   ).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("toolbar-rectangle")).toHaveCount(0);
+  await page.waitForLoadState("networkidle");
   // Excalidraw's embedded read-only chrome has unnamed buttons; the section
   // carries the diagram as a text alternative (node/edge list) instead.
   await expectNoSeriousAxe(page, ['[aria-label="Final diagram"]']);

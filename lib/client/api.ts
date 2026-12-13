@@ -168,6 +168,16 @@ export async function runTurn(
   });
 }
 
+export async function fetchBudget(): Promise<{
+  dailyBudgetUsd: number;
+  dailySpendUsd: number;
+  availableUsd: number;
+  sessionBudgetUsd: number;
+  stalePrices: { model: string; checked: string; ageDays: number }[];
+}> {
+  return request("/api/budget");
+}
+
 export async function deleteSession(id: string): Promise<void> {
   await request(`/api/sessions/${id}?clientId=${getClientId()}`, {
     method: "DELETE",

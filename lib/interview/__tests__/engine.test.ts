@@ -5,6 +5,8 @@ import { loadContent } from "../content";
 import { createEngine, Engine } from "../engine";
 import { FakeClock, LedgerStore } from "../store";
 import { openingDecision } from "../turn";
+import { assessSession } from "../assessment";
+import { createMockEvaluator } from "@/lib/providers/mock-evaluator";
 import type { SessionEvent, TextModel } from "../types";
 import { createMockTextModel } from "@/lib/providers/text";
 
@@ -668,6 +670,19 @@ describe("time and phases", () => {
       expect(result.ended).toBe(true);
       expect(h.store.state(h.sessionId).endedReason).toBe("budget");
       expect(h.brain.calls).toHaveLength(0);
+
+      const assessed = await assessSession(
+        {
+          content,
+          store: h.store,
+          evaluator: createMockEvaluator(),
+          model: "gpt-6.2-sol",
+        },
+        h.sessionId,
+        CLIENT,
+      );
+      expect(assessed.assessment.overall).toBe(2);
+      expect(h.store.state(h.sessionId).assessment).not.toBeNull();
     } finally {
       h.cleanup();
     }

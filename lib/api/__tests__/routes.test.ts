@@ -20,6 +20,7 @@ import { POST as appendEvent } from "@/app/api/sessions/[id]/events/route";
 import { POST as turn } from "@/app/api/sessions/[id]/turn/route";
 import { POST as assess } from "@/app/api/sessions/[id]/assessment/route";
 import { GET as exportSession } from "@/app/api/sessions/[id]/export/route";
+import { GET as getBudget } from "@/app/api/budget/route";
 
 const content = loadContent();
 const CLIENT = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -50,6 +51,8 @@ function install(): Harness {
     engine,
     decisionModel: "mock",
     evaluator: createMockEvaluator(),
+    sessionBudgetUsd: 3,
+    dailyBudgetUsd: 10,
     evaluatorModel: "mock",
     providerMode: "mock",
   };
@@ -97,6 +100,99 @@ async function create(): Promise<{
 function params(id: string): { params: Promise<{ id: string }> } {
   return { params: Promise.resolve({ id }) };
 }
+
+describe("budget routes", () => {
+  it("blocks a new session when today's budget cannot cover it", async () => {
+    const h = install();
+    try {
+      h.runtime.dailyBudgetUsd = 0.01;
+      const response = await createSession(
+        jsonRequest("http://127.0.0.1:3000/api/sessions", "POST", {
+          cardId: "webhook-delivery",
+          level: "senior",
+          durationMin: 45,
+          input: "text",
+          clientId: CLIENT,
+        }),
+      );
+      expect(response.status).toBe(429);
+      const body = (await response.json()) as {
+        error: string;
+        message: string;
+      };
+      expect(body.error).toBe("daily_budget");
+      expect(body.message).toContain("DAILY_BUDGET_USD");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("refuses a session budget at or below the evaluator reserve", async () => {
+    const h = install();
+    try {
+      h.runtime.sessionBudgetUsd = 0.2;
+      const response = await createSession(
+        jsonRequest("http://127.0.0.1:3000/api/sessions", "POST", {
+          cardId: "webhook-delivery",
+          level: "senior",
+          durationMin: 45,
+          input: "text",
+          clientId: CLIENT,
+        }),
+      );
+      expect(response.status).toBe(429);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("reports today's spend, the remaining budget and stale prices", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      await h.store.append(sessionId, {
+        type: "interviewer_turn",
+        payload: {
+          decision: {
+            action: "wait",
+            utterance: "",
+            revealConstraintIds: [],
+            evidenceEventIds: [],
+            rationaleCode: "requirement_gap",
+          },
+          basedOnVersion: 2,
+          usage: { costUsd: 0.5 },
+        },
+        origin: "server",
+      });
+      const first = getBudget();
+      const body = (await first.json()) as {
+        dailySpendUsd: number;
+        availableUsd: number;
+        stalePrices: unknown[];
+      };
+      expect(body.dailySpendUsd).toBeCloseTo(0.5, 10);
+      expect(body.availableUsd).toBeCloseTo(9.5, 10);
+      expect(body.stalePrices).toEqual([]);
+
+      h.clock.advance(91 * 86_400_000);
+      const later = (await getBudget().json()) as {
+        stalePrices: { model: string }[];
+      };
+      expect(later.stalePrices.map((price) => price.model)).toContain(
+        "gpt-6.2-sol",
+      );
+
+      h.clock.advance(86_400_000);
+      const next = (await getBudget().json()) as {
+        dailySpendUsd: number;
+      };
+      expect(next.dailySpendUsd).toBe(0);
+    } finally {
+      h.cleanup();
+    }
+  });
+});
 
 describe("GET /api/sessions/:id/export", () => {
   it("rejects a format other than json or md with 400", async () => {
