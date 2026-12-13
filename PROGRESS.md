@@ -6,7 +6,7 @@ Status values: `todo`, `doing`, `done`, `blocked: <reason>`, `gate: H<n>`.
 
 | Ticket | Status | Evidence |
 |---|---|---|
-| T1 Baseline import | todo | |
+| T1 Baseline import | done | `npm ci && npm run build && npm test` exit 0 (build 8.0s, 22 tests). `npm audit --omit=dev` has 16 advisories: the 1 critical is Next 15.4.10 (fixed only in 15.5.x, outside the SPEC pin); others are Excalidraw/mermaid transitives (lodash-es, nanoid, katex, postcss, sharp, zod). All listed in Decisions. |
 | T2 Quality gate | todo | |
 | T3 Credentials and local hardening | todo | |
 | T4 Policy port | todo | |
@@ -35,6 +35,9 @@ Status values: `todo`, `doing`, `done`, `blocked: <reason>`, `gate: H<n>`.
 - H3 Card review: the 3 cards in `content/cards/` pass the mechanical §10 rules (T19 adds 9 more). An experienced interviewer should review them for realism and difficulty. Open, non-blocking.
 
 ## Decisions
+
+- T1 baseline: the base landing page and its test are removed, not ported. It embedded a remote YouTube iframe and outbound GitHub links (SPEC §11), and SPEC §14 replaces `/` with setup. `@openai/agents` / `@openai/agents-realtime` and the base voice agent are removed at import instead of at T8 (TD-9): they were dead code in the new product and carried critical advisories. zustand stays pinned at 4.5.7. Jest uses `next/jest.js` for Node 26 ESM resolution.
+- T1 audit: 16 production advisories remain. Critical: Next 15.4.10 has no 15.4.x patch for the 2026 RSC/image-optimizer advisories; 15.5.29 fixes them, but SPEC §4 pins 15.4.x. Deferred to TD-16 as a Needs-human decision. High/moderate: Excalidraw's mermaid/katex/nanoid/lodash-es chain, plus postcss, sharp and zod patch levels; none ship server-side input paths that this app calls. Re-checked at T15.
 
 Final as of 2026-12-12. Changing any of these means escalating (AGENTS.md).
 
