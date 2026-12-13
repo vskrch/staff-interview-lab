@@ -40,6 +40,17 @@ export function createHeuristicBrain(): TextModel {
           usage: { costUsd: 0 },
         });
       }
+      const contradiction = /guarantee|always/i.test(
+        candidateTexts.at(-1)?.[1] ?? "",
+      )
+        ? [
+            {
+              op: "contradiction",
+              text: "A guarantee was claimed while retries remain possible.",
+              eventIds: [last],
+            },
+          ]
+        : undefined;
       return Promise.resolve({
         object: {
           action: "probe",
@@ -47,6 +58,7 @@ export function createHeuristicBrain(): TextModel {
           revealConstraintIds: [],
           evidenceEventIds: [last],
           rationaleCode: "failure_mode",
+          ...(contradiction ? { ledger: contradiction } : {}),
         },
         usage: { costUsd: 0 },
       });

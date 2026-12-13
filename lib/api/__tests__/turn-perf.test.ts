@@ -12,6 +12,7 @@ import { setRuntimeForTests, type Runtime } from "@/lib/api/runtime";
 import { POST as createSession } from "@/app/api/sessions/route";
 import { POST as turn } from "@/app/api/sessions/[id]/turn/route";
 import { loadContent } from "@/lib/interview/content";
+import { createMockEvaluator } from "@/lib/providers/mock-evaluator";
 import { createEngine } from "@/lib/interview/engine";
 import { serializeEvent } from "@/lib/interview/events";
 import { FakeClock, LedgerStore } from "@/lib/interview/store";
@@ -73,6 +74,7 @@ describe("/turn p95 with 10,000 events", () => {
           now: () => clock.now(),
         }),
         decisionModel: "mock",
+        evaluator: createMockEvaluator(),
         evaluatorModel: "mock",
         providerMode: "mock",
       });
@@ -138,6 +140,7 @@ describe("/turn p95 with 10,000 events", () => {
           now: () => clock.now(),
         }),
         decisionModel: "mock",
+        evaluator: createMockEvaluator(),
         evaluatorModel: "mock",
         providerMode: "mock",
       };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import {
   type LedgerEvent,
   type SessionView,
 } from "@/lib/client/api";
+import { Whiteboard } from "@/app/interview/[id]/whiteboard";
 
 function textOf(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -82,9 +83,17 @@ function ScoreCard({ assessment }: { assessment: AssessmentView }) {
               <ul className="mt-2 list-disc pl-5 text-sm">
                 {dimension.evidence.map((item, index) => (
                   <li key={`${dimension.dimensionId}-${String(index)}`}>
-                    {item.quote ??
-                      item.node ??
-                      (item.edge ? `${item.edge.from} to ${item.edge.to}` : "")}
+                    {item.quote !== undefined ? (
+                      <a className="underline" href={`#event-${item.eventId}`}>
+                        &ldquo;{item.quote}&rdquo;
+                      </a>
+                    ) : item.node !== undefined ? (
+                      <>node {item.node}</>
+                    ) : item.edge !== undefined ? (
+                      <>
+                        edge {item.edge.from} to {item.edge.to}
+                      </>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -117,6 +126,7 @@ export function DebriefClient({ sessionId }: { sessionId: string }) {
   const [view, setView] = useState<SessionView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const autoRan = useRef(false);
 
   const load = useCallback(async () => {
     try {
@@ -131,6 +141,17 @@ export function DebriefClient({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // SPEC §8.1: the assessment runs once the session has ended. A failure
+  // leaves the "Assessment pending" card with its Retry button.
+  useEffect(() => {
+    if (autoRan.current || !view) return;
+    if (view.state.status !== "ended" || view.state.assessment) return;
+    autoRan.current = true;
+    void retryAssessment();
+    // retryAssessment only depends on the session id.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one automatic run
+  }, [view]);
 
   async function retryAssessment() {
     setPending(true);
@@ -208,11 +229,40 @@ export function DebriefClient({ sessionId }: { sessionId: string }) {
         </Card>
       )}
 
+      {view.state.latestScene ? (
+        <section aria-label="Final diagram" className="flex flex-col gap-2">
+          <h2 className="text-lg font-semibold">Final diagram</h2>
+          <div
+            aria-hidden="true"
+            className="h-80 overflow-hidden rounded-md border"
+          >
+            <Whiteboard
+              initialScene={view.state.latestScene}
+              initialClientSeq={view.state.latestClientSeq}
+              onRevision={() => undefined}
+              readOnly
+            />
+          </div>
+          {view.state.graph ? (
+            <ul className="text-sm">
+              {view.state.graph.nodes.map((node) => (
+                <li key={node.id}>node: {node.label ?? "unlabelled"}</li>
+              ))}
+              {view.state.graph.edges.map((edge) => (
+                <li key={`${edge.from}-${edge.to}`}>
+                  edge: {edge.from} to {edge.to}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
+
       <section aria-label="Transcript">
         <h2 className="mb-2 text-lg font-semibold">Transcript</h2>
         <div className="space-y-2">
           {transcript.map((entry) => (
-            <p key={entry.id} className="text-sm">
+            <p key={entry.id} id={`event-${entry.id}`} className="text-sm">
               <span className="font-medium">{entry.who}:</span> {entry.text}
             </p>
           ))}

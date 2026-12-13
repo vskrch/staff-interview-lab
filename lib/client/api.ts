@@ -75,6 +75,10 @@ export interface SessionView {
     spendUsd: number;
     latestScene: unknown[] | null;
     latestClientSeq: number;
+    graph: {
+      nodes: { id: string; label: string | null }[];
+      edges: { from: string; to: string }[];
+    } | null;
   };
   events: LedgerEvent[];
   providerMode?: "live" | "mock";

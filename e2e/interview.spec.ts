@@ -18,8 +18,13 @@ async function guardEgress(page: Page, seen: string[]): Promise<void> {
   });
 }
 
-async function expectNoSeriousAxe(page: Page): Promise<void> {
-  const results = await new AxeBuilder({ page }).analyze();
+async function expectNoSeriousAxe(
+  page: Page,
+  exclude: string[] = [],
+): Promise<void> {
+  let builder = new AxeBuilder({ page });
+  for (const selector of exclude) builder = builder.exclude(selector);
+  const results = await builder.analyze();
   const bad = results.violations.filter(
     (violation) =>
       violation.impact === "serious" || violation.impact === "critical",
@@ -48,7 +53,7 @@ test("setup to interview to debrief", async ({ page }) => {
 
   const input = page.getByLabel("Your answer");
   const answers = [
-    "I would start with an outbox table written in the same transaction.",
+    "I would always start with an outbox table written in the same transaction.",
     "Delivery workers pull from the outbox and call each subscriber.",
     "A receiver dedupes on the event id, so retries are safe.",
   ];
@@ -76,6 +81,20 @@ test("setup to interview to debrief", async ({ page }) => {
   );
   await expect(page.getByRole("heading", { name: "Debrief" })).toBeVisible();
   await expect(page.getByLabel("Transcript")).toContainText(answers[0] ?? "");
+  await expect(page.getByLabel("Transcript")).toContainText(
+    "outbox table written in the same transaction",
+  );
+
+  const evidence = page.getByRole("link", {
+    name: /outbox table written in the same transaction/,
+  });
+  await expect(evidence.first()).toBeVisible({ timeout: 20_000 });
+  expect(await evidence.first().getAttribute("href")).toMatch(/^#event-/);
+  await expect(
+    page.getByText("Practice feedback from an uncalibrated rubric."),
+  ).toBeVisible();
+  await expect(page.getByText("Contradictions")).toBeVisible();
+  await expect(page.getByText("Unrepaired")).toBeVisible();
   await expectNoSeriousAxe(page);
 
   expect(foreign).toEqual([]);
@@ -281,6 +300,80 @@ test("the interviewer-unavailable banner appears after failures and clears", asy
   await input.fill("The receiver dedupes on the event id before doing work.");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(banner).not.toBeVisible({ timeout: 30_000 });
+
+  expect(foreign).toEqual([]);
+});
+
+test("an ended whiteboard session shows a read-only final diagram and a sparse debrief", async ({
+  page,
+}) => {
+  const foreign: string[] = [];
+  await guardEgress(page, foreign);
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start interview" }).click();
+  await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
+  const whiteboard = page.getByTestId("whiteboard");
+  await expect(whiteboard).toBeVisible();
+  await page.waitForSelector(".excalidraw canvas", { state: "visible" });
+  const box = await whiteboard.boundingBox();
+  const x = box?.x ?? 0;
+  const y = box?.y ?? 0;
+  await page.getByTestId("toolbar-rectangle").locator("..").click();
+  await page.waitForTimeout(250);
+  await page.mouse.move(x + 260, y + 160);
+  await page.mouse.down();
+  await page.waitForTimeout(80);
+  await page.mouse.move(x + 410, y + 270, { steps: 8 });
+  await page.mouse.up();
+  // The revision flushes after 1.5 s of idle; end only once it is stored.
+  await page.waitForTimeout(2200);
+
+  await page.getByRole("button", { name: "End", exact: true }).click();
+  await page.getByRole("button", { name: "End session" }).click();
+  await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
+
+  await expect(
+    page.getByRole("heading", { name: "Final diagram" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/Not enough evidence for an overall score/),
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("toolbar-rectangle")).toHaveCount(0);
+  // Excalidraw's embedded read-only chrome has unnamed buttons; the section
+  // carries the diagram as a text alternative (node/edge list) instead.
+  await expectNoSeriousAxe(page, ['[aria-label="Final diagram"]']);
+
+  expect(foreign).toEqual([]);
+});
+
+test("a failed assessment shows pending and the retry recovers", async ({
+  page,
+}) => {
+  const foreign: string[] = [];
+  await guardEgress(page, foreign);
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start interview" }).click();
+  await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
+  const input = page.getByLabel("Your answer");
+  await input.fill(
+    "I would keep the outbox in the database and drain it with workers. [fail-assessor]",
+  );
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByLabel("Transcript")).toContainText("outbox");
+
+  await page.getByRole("button", { name: "End", exact: true }).click();
+  await page.getByRole("button", { name: "End session" }).click();
+  await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
+
+  await expect(
+    page.getByRole("heading", { name: "Assessment pending" }),
+  ).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(page.getByText(/2\.0 \/ 4 at 100% coverage/)).toBeVisible({
+    timeout: 20_000,
+  });
 
   expect(foreign).toEqual([]);
 });

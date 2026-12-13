@@ -6,6 +6,7 @@ import { loadContent } from "@/lib/interview/content";
 import { createEngine } from "@/lib/interview/engine";
 import { FakeClock, LedgerStore } from "@/lib/interview/store";
 import { createHeuristicBrain } from "@/lib/providers/mock-brain";
+import { createMockEvaluator } from "@/lib/providers/mock-evaluator";
 import { setRuntimeForTests, type Runtime } from "@/lib/api/runtime";
 import {
   POST as createSession,
@@ -17,6 +18,7 @@ import {
 } from "@/app/api/sessions/[id]/route";
 import { POST as appendEvent } from "@/app/api/sessions/[id]/events/route";
 import { POST as turn } from "@/app/api/sessions/[id]/turn/route";
+import { POST as assess } from "@/app/api/sessions/[id]/assessment/route";
 
 const content = loadContent();
 const CLIENT = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -46,6 +48,7 @@ function install(): Harness {
     store,
     engine,
     decisionModel: "mock",
+    evaluator: createMockEvaluator(),
     evaluatorModel: "mock",
     providerMode: "mock",
   };
@@ -93,6 +96,106 @@ async function create(): Promise<{
 function params(id: string): { params: Promise<{ id: string }> } {
   return { params: Promise.resolve({ id }) };
 }
+
+describe("POST /api/sessions/:id/assessment", () => {
+  it("runs once, stores the assessment, and returns it on a second call", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      await appendEvent(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/events`,
+          "POST",
+          {
+            clientId: CLIENT,
+            eventId: "99999999-9999-4999-8999-999999999999",
+            type: "candidate_turn",
+            payload: {
+              text: "I would keep the outbox in the same database and drain it with workers.",
+              source: "text",
+              startedAt: "2026-12-12T09:00:01.000Z",
+              endedAt: "2026-12-12T09:00:02.000Z",
+            },
+          },
+        ),
+        params(sessionId),
+      );
+      await appendEvent(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/events`,
+          "POST",
+          {
+            clientId: CLIENT,
+            eventId: "88888888-8888-4888-8888-888888888888",
+            type: "ended",
+            payload: { reason: "candidate" },
+          },
+        ),
+        params(sessionId),
+      );
+
+      const first = await assess(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/assessment`,
+          "POST",
+          { clientId: CLIENT },
+        ),
+        params(sessionId),
+      );
+      expect(first.status).toBe(200);
+      const body = (await first.json()) as {
+        assessment: { overall: number | null };
+        stored: boolean;
+      };
+      expect(body.stored).toBe(false);
+      expect(body.assessment.overall).toBe(2);
+      expect(
+        h.store
+          .events(sessionId)
+          .filter((event) => event.type === "assessment_created"),
+      ).toHaveLength(1);
+
+      const second = await assess(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/assessment`,
+          "POST",
+          { clientId: CLIENT },
+        ),
+        params(sessionId),
+      );
+      expect(second.status).toBe(200);
+      expect(((await second.json()) as { stored: boolean }).stored).toBe(true);
+      expect(
+        h.store
+          .events(sessionId)
+          .filter((event) => event.type === "assessment_created"),
+      ).toHaveLength(1);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("refuses an active session with 409", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      const response = await assess(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/assessment`,
+          "POST",
+          { clientId: CLIENT },
+        ),
+        params(sessionId),
+      );
+      expect(response.status).toBe(409);
+      expect(((await response.json()) as { error: string }).error).toBe(
+        "session_active",
+      );
+    } finally {
+      h.cleanup();
+    }
+  });
+});
 
 describe("POST /api/sessions", () => {
   it("creates a session and returns the public card only", async () => {

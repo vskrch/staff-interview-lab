@@ -2,6 +2,7 @@
 import { loadEnv } from "@/lib/env";
 import { loadContent, type ContentBundle } from "@/lib/interview/content";
 import { createEngine, type Engine } from "@/lib/interview/engine";
+import type { TextModel } from "@/lib/interview/types";
 import { LedgerStore } from "@/lib/interview/store";
 import {
   createTextModel,
@@ -9,11 +10,13 @@ import {
   DEFAULT_EVALUATOR_MODEL,
 } from "@/lib/providers/text";
 import { createHeuristicBrain } from "@/lib/providers/mock-brain";
+import { createMockEvaluator } from "@/lib/providers/mock-evaluator";
 
 export interface Runtime {
   content: ContentBundle;
   store: LedgerStore;
   engine: Engine;
+  evaluator: TextModel;
   decisionModel: string;
   evaluatorModel: string;
   providerMode: "live" | "mock";
@@ -42,6 +45,15 @@ export function getRuntime(): Runtime {
           role: "decision",
           apiKey: env.OPENAI_API_KEY,
         });
+  const evaluator =
+    env.PROVIDER_MODE === "mock"
+      ? createMockEvaluator()
+      : createTextModel({
+          provider: "openai",
+          model: evaluatorModel,
+          role: "evaluator",
+          apiKey: env.OPENAI_API_KEY,
+        });
   const engine = createEngine({
     content,
     store,
@@ -55,6 +67,7 @@ export function getRuntime(): Runtime {
     content,
     store,
     engine,
+    evaluator,
     decisionModel,
     evaluatorModel,
     providerMode: env.PROVIDER_MODE,

@@ -13,6 +13,7 @@ import { POST as turnRoute } from "@/app/api/sessions/[id]/turn/route";
 import { setRuntimeForTests, type Runtime } from "@/lib/api/runtime";
 import { loadContent } from "@/lib/interview/content";
 import { createEngine } from "@/lib/interview/engine";
+import { createMockEvaluator } from "@/lib/providers/mock-evaluator";
 import { extractGraph, type GraphElement } from "@/lib/interview/graph";
 import { FakeClock, LedgerStore } from "@/lib/interview/store";
 import type {
@@ -284,6 +285,7 @@ export async function runScriptedCase(
     store,
     engine,
     decisionModel: "mock",
+    evaluator: createMockEvaluator(),
     evaluatorModel: "mock",
     providerMode: "mock",
   };
