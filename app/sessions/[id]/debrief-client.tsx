@@ -183,6 +183,7 @@ function ScoreCard({
       </section>
 
       <section aria-label="Dimension scores" className="flex flex-col">
+        <h2 className="sr-only">Dimension scores</h2>
         <div className="grid gap-3 border-b border-border pb-3 md:grid-cols-[minmax(0,1fr)_150px]">
           <p className="label">Dimension</p>
           <p className="label md:text-right">Score</p>

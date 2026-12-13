@@ -24,6 +24,17 @@ function fakeConnection(): EarsConnection & {
 
 const noSleep = () => Promise.resolve();
 
+function deferred<T>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+} {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
 describe("EarsController", () => {
   it("connects once and commits on speech stop", async () => {
     const connection = fakeConnection();
@@ -84,6 +95,59 @@ describe("EarsController", () => {
     expect(connects).toBe(2);
     ears.speechStopped();
     expect(second.commits).toBe(1);
+  });
+
+  it("coalesces concurrent starts into one connection", async () => {
+    const gate = deferred<EarsConnection>();
+    let connects = 0;
+    const ears = new EarsController({
+      connect: () => {
+        connects += 1;
+        return gate.promise;
+      },
+      sleep: noSleep,
+    });
+    const first = ears.start();
+    const second = ears.start();
+    expect(connects).toBe(1);
+    gate.resolve(fakeConnection());
+    await Promise.all([first, second]);
+    expect(ears.connected).toBe(true);
+  });
+
+  it("closes a connection that resolves after pause", async () => {
+    const gate = deferred<EarsConnection>();
+    const connection = fakeConnection();
+    const ears = new EarsController({
+      connect: () => gate.promise,
+      sleep: noSleep,
+    });
+    const run = ears.start();
+    ears.pause();
+    gate.resolve(connection);
+    await run;
+    expect(connection.closed).toBe(1);
+    expect(ears.connected).toBe(false);
+  });
+
+  it("ignores a disconnect reported by a stale connection", async () => {
+    const first = fakeConnection();
+    const second = fakeConnection();
+    let connects = 0;
+    const ears = new EarsController({
+      connect: () => {
+        connects += 1;
+        return Promise.resolve(connects === 1 ? first : second);
+      },
+      sleep: noSleep,
+    });
+    await ears.start();
+    await ears.handleDisconnect(first);
+    expect(connects).toBe(2);
+    await ears.handleDisconnect(first);
+    expect(connects).toBe(2);
+    expect(second.closed).toBe(0);
+    expect(ears.connected).toBe(true);
   });
 
   it("pause closes the ears and resume reconnects", async () => {

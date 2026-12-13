@@ -11,9 +11,8 @@ export interface OpenAITransportOptions {
   token: string;
   model: string;
   stream: MediaStream;
-  onStream?: (stream: MediaStream) => void;
   onTranscript: (text: string) => void;
-  onDisconnect: () => void;
+  onDisconnect: (connection: EarsConnection) => void;
   onCommit: () => void;
   peerFactory?: (config: RTCConfiguration) => RTCPeerConnection;
   fetchImpl?: typeof fetch;
@@ -27,9 +26,46 @@ export async function connectOpenAIEars(
     options.peerFactory ?? ((config) => new RTCPeerConnection(config))
   )({});
   const channel = peer.createDataChannel("oai-events");
-  for (const track of options.stream.getTracks()) {
+  const tracks = options.stream.getTracks();
+  for (const track of tracks) {
     peer.addTrack(track, options.stream);
   }
+
+  let closed = false;
+  let notified = false;
+
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    try {
+      channel.close();
+    } catch {
+      // The channel may already be closed.
+    }
+    try {
+      peer.close();
+    } catch {
+      // The peer may already be closed.
+    }
+    for (const track of tracks) track.stop();
+  };
+
+  const handle: EarsConnection = {
+    commit: () => {
+      options.onCommit();
+      if (channel.readyState === "open") {
+        channel.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
+      }
+    },
+    close,
+  };
+
+  const notifyDisconnect = () => {
+    if (closed || notified) return;
+    notified = true;
+    options.onDisconnect(handle);
+  };
+
   channel.addEventListener("message", (event) => {
     let parsed: { type?: unknown; transcript?: unknown };
     try {
@@ -53,52 +89,39 @@ export async function connectOpenAIEars(
     );
   });
   peer.addEventListener("connectionstatechange", () => {
-    if (
-      peer.connectionState === "failed" ||
-      peer.connectionState === "disconnected"
-    ) {
-      options.onDisconnect();
-    }
+    // "disconnected" is often transient; only a failed transport is fatal.
+    if (peer.connectionState === "failed") notifyDisconnect();
   });
 
-  const offer = await peer.createOffer();
-  await peer.setLocalDescription(offer);
-  const doFetch = options.fetchImpl ?? fetch;
-  const response = await doFetch(
-    `${REALTIME_CALLS_URL}?model=${encodeURIComponent(options.model)}`,
-    {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${options.token}`,
-        "content-type": "application/sdp",
+  try {
+    const offer = await peer.createOffer();
+    await peer.setLocalDescription(offer);
+    const doFetch = options.fetchImpl ?? fetch;
+    const response = await doFetch(
+      `${REALTIME_CALLS_URL}?model=${encodeURIComponent(options.model)}`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${options.token}`,
+          "content-type": "application/sdp",
+        },
+        body: offer.sdp ?? "",
       },
-      body: offer.sdp ?? "",
-    },
-  );
-  if (!response.ok) {
-    peer.close();
-    throw new Error(
-      `The transcription session failed (${String(response.status)}).`,
     );
+    if (!response.ok) {
+      throw new Error(
+        `The transcription session failed (${String(response.status)}).`,
+      );
+    }
+    await peer.setRemoteDescription({
+      type: "answer",
+      sdp: await response.text(),
+    });
+    return handle;
+  } catch (error) {
+    close();
+    throw error;
   }
-  await peer.setRemoteDescription({
-    type: "answer",
-    sdp: await response.text(),
-  });
-
-  return {
-    commit: () => {
-      options.onCommit();
-      if (channel.readyState === "open") {
-        channel.send(JSON.stringify({ type: "input_audio_buffer.commit" }));
-      }
-    },
-    close: () => {
-      channel.close();
-      peer.close();
-      for (const track of options.stream.getTracks()) track.stop();
-    },
-  };
 }
 
 /** A controller that mints a fresh token for every connect attempt. */
@@ -120,17 +143,26 @@ export function liveEars(input: {
       const token = await input.mintToken();
       if (!token) throw new Error("Voice is unavailable");
       const stream = await input.getStream();
-      input.onStream?.(stream);
-      return connectOpenAIEars({
+      const connection = await connectOpenAIEars({
         token: token.token,
         model: token.model,
         stream,
-        onTranscript: input.onTranscript,
-        onDisconnect: () => {
-          void controller.handleDisconnect();
+        // Route through the controller so blank transcripts are dropped.
+        onTranscript: (text) => {
+          controller.transcript(text);
+        },
+        onDisconnect: (source) => {
+          void controller.handleDisconnect(source);
         },
         onCommit: () => undefined,
       });
+      try {
+        input.onStream?.(stream);
+      } catch (error) {
+        connection.close();
+        throw error;
+      }
+      return connection;
     },
   });
   return controller;

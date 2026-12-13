@@ -92,16 +92,16 @@ The rubric is intentionally **uncalibrated** until human gate H4: the debrief sa
 npm run verify
 ```
 
-The last run on this tree: **green in 85.7 s**.
+The last run on this tree: **green in 91.8 s**.
 
 - Typecheck, ESLint and Prettier check.
-- Jest: **569 tests, 43 suites, 20 snapshots**.
+- Jest: **577 tests, 44 suites, 20 snapshots**.
 - Python policy oracle: 5 tests.
 - 12 content cards lint clean.
 - Next production build under an egress guard: no outbound connections.
 - Client-bundle secret scan: clean.
 - Annotation check: clean.
-- Playwright: **15 tests** — 11 Chromium flows on mocks, plus the text and P1 flows on Firefox and WebKit.
+- Playwright: **16 tests** — 12 Chromium flows on mocks, plus the text and P1 flows on Firefox and WebKit.
 - E2E server: no outbound connections.
 
 Useful subsets:

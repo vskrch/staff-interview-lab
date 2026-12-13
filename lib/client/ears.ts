@@ -48,6 +48,13 @@ export class EarsController {
   > &
     EarsHooks;
   private connection: EarsConnection | null = null;
+  private pending: Promise<void> | null = null;
+  /**
+   * Bumped by pause, stop and reconnect. A connect attempt only installs its
+   * connection while its generation is still current; a late resolve closes
+   * itself instead of replacing a newer, healthy connection.
+   */
+  private generation = 0;
   private paused = false;
   private stopped = false;
 
@@ -72,16 +79,28 @@ export class EarsController {
   async start(): Promise<void> {
     if (this.paused || this.stopped) return;
     if (this.connection) return;
-    await this.connectWithRetries();
+    if (this.pending) return this.pending;
+    const generation = this.generation;
+    const run = this.connectWithRetries(generation).finally(() => {
+      if (this.pending === run) this.pending = null;
+    });
+    this.pending = run;
+    return run;
   }
 
-  private async connectWithRetries(): Promise<void> {
+  private async connectWithRetries(generation: number): Promise<void> {
     for (let attempt = 0; attempt <= this.hooks.maxRetries; attempt += 1) {
-      if (this.paused || this.stopped) return;
+      if (this.stale(generation)) return;
       try {
-        this.connection = await this.hooks.connect();
+        const connection = await this.hooks.connect();
+        if (this.stale(generation)) {
+          connection.close();
+          return;
+        }
+        this.connection = connection;
         return;
       } catch (error) {
+        if (this.stale(generation)) return;
         this.hooks.onProviderEvent?.("error", {
           stage: "ears",
           attempt,
@@ -93,15 +112,25 @@ export class EarsController {
         }
       }
     }
+    if (this.stale(generation)) return;
     this.fallback("the ears could not reconnect");
   }
 
-  /** A transport closed unexpectedly; reconnect with a fresh token. */
-  async handleDisconnect(): Promise<void> {
+  /**
+   * A transport closed unexpectedly; reconnect with a fresh token. The source
+   * handle identifies which connection reported it, so a late event from an old
+   * peer cannot close the current one.
+   */
+  async handleDisconnect(source?: EarsConnection): Promise<void> {
     if (this.paused || this.stopped) return;
-    this.connection?.close();
+    if (source && this.connection !== source) return;
+    const current = this.connection;
+    if (!current) return;
     this.connection = null;
-    await this.connectWithRetries();
+    this.generation += 1;
+    this.pending = null;
+    current.close();
+    await this.start();
   }
 
   speechStopped(): void {
@@ -115,8 +144,11 @@ export class EarsController {
 
   pause(): void {
     this.paused = true;
-    this.connection?.close();
+    this.generation += 1;
+    this.pending = null;
+    const connection = this.connection;
     this.connection = null;
+    connection?.close();
   }
 
   async resume(): Promise<void> {
@@ -127,8 +159,15 @@ export class EarsController {
 
   stop(): void {
     this.stopped = true;
-    this.connection?.close();
+    this.generation += 1;
+    this.pending = null;
+    const connection = this.connection;
     this.connection = null;
+    connection?.close();
+  }
+
+  private stale(generation: number): boolean {
+    return this.paused || this.stopped || generation !== this.generation;
   }
 
   private fallback(reason: string): void {

@@ -14,9 +14,11 @@ function fakeContext(
   context: MicAudioContext;
   analyser: FakeAnalyser;
   closed: () => boolean;
+  gain: () => number | null;
 } {
   let index = 0;
   let closed = false;
+  let gainNode: { gain: { value: number } } | null = null;
   const analyser: FakeAnalyser = {
     fftSize: 20,
     smoothingTimeConstant: 0,
@@ -32,11 +34,23 @@ function fakeContext(
     destination: {} as AudioNode,
     createMediaStreamSource: () => ({ connect: () => undefined }),
     createAnalyser: () => analyser,
+    createGain: () => {
+      gainNode = { gain: { value: 1 } };
+      return {
+        gain: gainNode.gain,
+        connect: () => undefined,
+      };
+    },
     close: () => {
       closed = true;
     },
   };
-  return { context, analyser, closed: () => closed };
+  return {
+    context,
+    analyser,
+    closed: () => closed,
+    gain: () => gainNode?.gain.value ?? null,
+  };
 }
 
 const config = {
@@ -55,6 +69,7 @@ function monitorFor(context: MicAudioContext) {
     stream: {} as MediaStream,
     config,
     intervalMs: 20,
+    fftSize: 20,
     contextFactory: () => context,
     onLevel: (level) => levels.push(level),
     onSpeechStarted: () => events.push("started"),
@@ -100,6 +115,20 @@ describe("MicMonitor", () => {
     expect(closed()).toBe(true);
   });
 
+  it("derives a power-of-two block and mutes the monitor tap", () => {
+    const { context, analyser, gain } = fakeContext([0], 48_000);
+    const monitor = new MicMonitor({
+      stream: {} as MediaStream,
+      config,
+      intervalMs: 20,
+      contextFactory: () => context,
+    });
+    monitor.start();
+    expect(analyser.fftSize).toBe(1024);
+    expect(gain()).toBe(0);
+    monitor.stop();
+  });
+
   it("reports a read failure once and stops", () => {
     const { context, analyser } = fakeContext([0]);
     analyser.getFloatTimeDomainData = () => {
@@ -110,6 +139,7 @@ describe("MicMonitor", () => {
       stream: {} as MediaStream,
       config,
       intervalMs: 20,
+      fftSize: 20,
       contextFactory: () => context,
       onError: (error) => errors.push(error.message),
     });

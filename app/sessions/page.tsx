@@ -121,13 +121,16 @@ export default function SessionsPage() {
                 </div>
               </div>
               <div className="pl-12 sm:pl-0">
+                <span className="sr-only">Level: </span>
                 <Badge variant="outline">{row.level}</Badge>
               </div>
               <p className="pl-12 font-mono text-sm tabular-nums sm:pl-0">
+                <span className="sr-only">Score: </span>
                 {row.overall === null ? "—" : `${row.overall.toFixed(1)} / 4`}
               </p>
               <p className="flex items-center gap-1.5 pl-12 font-mono text-[10px] text-muted-foreground sm:justify-end sm:pl-0">
                 <Clock3 aria-hidden="true" className="size-3" />
+                <span className="sr-only">Date: </span>
                 {new Date(row.date).toLocaleDateString()}
               </p>
             </Link>

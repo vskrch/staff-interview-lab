@@ -180,7 +180,7 @@ try {
     .getByRole("button", { name: "Start interview" })
     .scrollIntoViewIfNeeded();
   await page.waitForTimeout(600);
-  await shot("setup");
+  await shot("setup", true);
 
   await start("interview");
   await drawWhiteboard();

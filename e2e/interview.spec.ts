@@ -26,6 +26,9 @@ async function guardEgress(page: Page, seen: string[]): Promise<void> {
   });
 }
 
+// debt: TD-22 — Excalidraw's own controls are excluded from the app-wide scan.
+const ROOM_EXCLUDES = ['[data-testid="whiteboard"]'];
+
 async function expectNoSeriousAxe(
   page: Page,
   exclude: string[] = [],
@@ -35,9 +38,17 @@ async function expectNoSeriousAxe(
   const results = await builder.analyze();
   const bad = results.violations.filter(
     (violation) =>
-      violation.impact === "serious" || violation.impact === "critical",
+      violation.impact === "serious" ||
+      violation.impact === "critical" ||
+      violation.impact === "moderate",
   );
-  expect(bad).toEqual([]);
+  expect(
+    bad.map((violation) => ({
+      id: violation.id,
+      impact: violation.impact,
+      targets: violation.nodes.map((node) => node.target),
+    })),
+  ).toEqual([]);
 }
 
 test("setup to interview to debrief", async ({ page }) => {
@@ -59,7 +70,7 @@ test("setup to interview to debrief", async ({ page }) => {
   await expect(page.getByLabel("Session spend")).toBeVisible();
   const transcript = page.getByLabel("Transcript");
   await expect(transcript).toContainText("Take a moment");
-  await expectNoSeriousAxe(page);
+  await expectNoSeriousAxe(page, ROOM_EXCLUDES);
 
   const input = page.getByLabel("Your answer");
   const answers = [
@@ -575,6 +586,14 @@ test("push-to-talk commits one turn and stores no audio", async ({ page }) => {
   await page.getByRole("button", { name: "Enable voice" }).click();
   await expect(page.getByText(/Voice ready \(mock\)/)).toBeVisible();
   await page.locator("body").press("Escape");
+  await expectNoSeriousAxe(page, ROOM_EXCLUDES);
+
+  // Space on a focused control is the control's key, not push-to-talk.
+  await page.getByRole("button", { name: "Pause" }).focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByText("paused", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Resume" }).click();
+  await expect(page.getByText("active", { exact: true })).toBeVisible();
 
   await page.keyboard.down("Space");
   await page.waitForTimeout(300);
@@ -722,6 +741,7 @@ test("guided hints escalate, work by keyboard, and the debrief counts them", asy
 
   await hint.click();
   await expect(transcript).toContainText("all the hints for this part");
+  await expectNoSeriousAxe(page, ROOM_EXCLUDES);
 
   await page.getByRole("button", { name: "End", exact: true }).click();
   await page.getByRole("button", { name: "End session" }).click();
@@ -765,6 +785,7 @@ test("a 10-minute sizing drill ends in a two-dimension debrief", async ({
     page.getByRole("heading", { name: "communication", exact: true }),
   ).toBeVisible();
   await expect(page.getByText("2 / 4")).toHaveCount(2);
+  await expectNoSeriousAxe(page);
 });
 
 test("history renders rows after a direct visit", async ({ page }) => {
@@ -778,8 +799,33 @@ test("history renders rows after a direct visit", async ({ page }) => {
   await page.getByRole("button", { name: "End session" }).click();
   await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
 
+  const debriefUrl = page.url();
+  await page.goto(debriefUrl);
+  await expect(page.getByRole("heading", { name: "Debrief" })).toBeVisible();
+  await page.goto(`${debriefUrl}/replay`);
+  await expect(page.getByRole("heading", { name: "Replay" })).toBeVisible();
+
   await page.goto("/sessions");
   await expect(
     page.getByRole("link", { name: /Chat presence/ }).first(),
   ).toBeVisible({ timeout: 20_000 });
+});
+
+test("a direct 404 renders without a CSP script failure", async ({ page }) => {
+  const cspErrors: string[] = [];
+  page.on("console", (message) => {
+    if (
+      message.type() === "error" &&
+      /Content Security Policy|Refused to execute/i.test(message.text())
+    ) {
+      cspErrors.push(message.text());
+    }
+  });
+  await page.goto("/missing-room");
+  await expect(
+    page.getByRole("heading", { name: "Page not found." }),
+  ).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to setup" })).toBeVisible();
+  await expectNoSeriousAxe(page);
+  expect(cspErrors).toEqual([]);
 });

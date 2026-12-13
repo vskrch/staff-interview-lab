@@ -1,7 +1,7 @@
 "use client";
 
 import "./excalidraw-assets";
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import "@excalidraw/excalidraw/index.css";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -13,7 +13,7 @@ const Excalidraw = dynamic(
   { ssr: false },
 );
 
-export function Whiteboard({
+export const Whiteboard = memo(function Whiteboard({
   initialScene,
   initialClientSeq,
   onRevision,
@@ -63,6 +63,6 @@ export function Whiteboard({
       />
     </div>
   );
-}
+});
 
 export type { ExcalidrawImperativeAPI };

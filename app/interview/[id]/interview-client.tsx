@@ -136,6 +136,7 @@ export function InterviewClient({
   } | null>(null);
   const [repeatTarget, setRepeatTarget] = useState<string | null>(null);
   const holdStartRef = useRef(0);
+  const startingRef = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -240,30 +241,33 @@ export function InterviewClient({
     }
   }
 
-  const submitVoice = useCallback(
-    (text: string) => {
-      const endedAt = new Date().toISOString();
-      const startedAt = holdStartRef.current
-        ? new Date(holdStartRef.current).toISOString()
-        : endedAt;
-      voiceTimingRef.current = {
-        stoppedAt: holdStartRef.current || Date.now(),
-        transcriptAt: Date.now(),
-      };
-      void appendWithRetry("candidate_turn", {
-        text,
+  const appendRef = useRef(appendWithRetry);
+  appendRef.current = appendWithRetry;
+
+  const submitVoice = useCallback((text: string) => {
+    const trimmed = text.trim();
+    if (trimmed === "") return;
+    const endedAt = new Date().toISOString();
+    const startedAt = holdStartRef.current
+      ? new Date(holdStartRef.current).toISOString()
+      : endedAt;
+    voiceTimingRef.current = {
+      stoppedAt: holdStartRef.current || Date.now(),
+      transcriptAt: Date.now(),
+    };
+    void appendRef
+      .current("candidate_turn", {
+        text: trimmed,
         source: "voice",
         startedAt,
         endedAt,
+      })
+      .catch((cause: unknown) => {
+        setError(
+          cause instanceof Error ? cause.message : "Could not send voice",
+        );
       });
-    },
-    // appendWithRetry reads the current view; a new view re-creates it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- view is the dependency
-    [view],
-  );
-
-  const appendRef = useRef(appendWithRetry);
-  appendRef.current = appendWithRetry;
+  }, []);
 
   const stopMic = useCallback(() => {
     micMonitorRef.current?.stop();
@@ -276,10 +280,12 @@ export function InterviewClient({
     if (!mouth?.playing) return;
     const playedMs = mouth.stop();
     setSpeaking(false);
-    void appendRef.current("provider_event", {
-      kind: "interrupted",
-      detail: { playedMs, stage: "mouth" },
-    });
+    void appendRef
+      .current("provider_event", {
+        kind: "interrupted",
+        detail: { playedMs, stage: "mouth" },
+      })
+      .catch(() => undefined);
   }, []);
 
   const voiceFallback = useCallback(
@@ -314,9 +320,16 @@ export function InterviewClient({
   }
 
   async function enableVoice() {
+    if (startingRef.current || busy || voice === "ready") return;
+    startingRef.current = true;
     setBusy(true);
     setVoiceNote(null);
     try {
+      mockEarsRef.current?.stop();
+      mockEarsRef.current = null;
+      liveEarsRef.current?.stop();
+      liveEarsRef.current = null;
+      stopMic();
       if (view?.state.config.input === "voice") {
         ensureMouth();
         speakFromRef.current = view.state.version;
@@ -336,6 +349,11 @@ export function InterviewClient({
           getStream: () => requestMicrophone(),
           onTranscript: submitVoice,
           onFallback: voiceFallback,
+          onProviderEvent: (kind, detail) => {
+            void appendRef
+              .current("provider_event", { kind, detail })
+              .catch(() => undefined);
+          },
           onStream: (stream) => {
             stopMic();
             const monitor = new MicMonitor({
@@ -343,6 +361,7 @@ export function InterviewClient({
               config: vad,
               onLevel: setLevel,
               onSpeechStarted: interruptForSpeech,
+              onSpeechStopped: () => liveEarsRef.current?.speechStopped(),
               onError: () => {
                 setVoiceNote("The microphone stopped. Keep going in text.");
               },
@@ -357,6 +376,9 @@ export function InterviewClient({
         });
         liveEarsRef.current = ears;
         await ears.start();
+        if (!ears.connected) {
+          throw new Error("Voice could not connect. Keep going in text.");
+        }
       }
       setVoice("ready");
       setVoiceNote(
@@ -370,6 +392,7 @@ export function InterviewClient({
         cause instanceof Error ? cause.message : "Voice could not start",
       );
     } finally {
+      startingRef.current = false;
       setBusy(false);
     }
   }
@@ -378,8 +401,9 @@ export function InterviewClient({
     if (voice !== "ready" || status !== "active") return;
     const typing = (target: EventTarget | null): boolean =>
       target instanceof HTMLElement &&
-      target.closest("input, textarea, select, [contenteditable='true']") !==
-        null;
+      target.closest(
+        "input, textarea, select, button, a, summary, [contenteditable='true'], [role='button'], [role='dialog']",
+      ) !== null;
     const down = (event: KeyboardEvent) => {
       if (event.code !== "Space" || event.repeat || typing(event.target))
         return;
@@ -406,6 +430,11 @@ export function InterviewClient({
       mockEarsRef.current?.stop();
       liveEarsRef.current?.stop();
       micMonitorRef.current?.stop();
+      mouthRef.current?.dispose();
+      mockEarsRef.current = null;
+      liveEarsRef.current = null;
+      micMonitorRef.current = null;
+      mouthRef.current = null;
     },
     [],
   );
@@ -529,14 +558,9 @@ export function InterviewClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- view is the dependency
   }, [hangoverMs, sessionId, view, voice]);
 
-  const onRevision = useCallback(
-    (revision: DiagramRevision) => {
-      void appendWithRetry("diagram_revision", revision);
-    },
-    // appendWithRetry reads the current view; a new view re-creates it.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- view is the dependency
-    [view],
-  );
+  const onRevision = useCallback((revision: DiagramRevision) => {
+    void appendRef.current("diagram_revision", revision).catch(() => undefined);
+  }, []);
 
   const entries = useMemo(
     () => (view ? transcriptOf(view.events) : []),
@@ -545,7 +569,10 @@ export function InterviewClient({
 
   useEffect(() => {
     const node = transcriptRef.current;
-    if (node) node.scrollTop = node.scrollHeight;
+    if (!node) return;
+    const nearBottom =
+      node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+    if (nearBottom) node.scrollTop = node.scrollHeight;
   }, [entries.length]);
 
   const unavailable = view ? interviewerUnavailable(view.events) : false;
@@ -598,6 +625,7 @@ export function InterviewClient({
 
   return (
     <main className="flex min-h-screen flex-col">
+      <h1 className="sr-only">System design interview: {cardLabel}</h1>
       <header className="sticky top-0 z-20 border-b border-border bg-background/85 backdrop-blur-xl">
         <div className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
           <Link
@@ -617,6 +645,7 @@ export function InterviewClient({
           <div className="order-last flex w-full items-center gap-3 sm:order-none sm:ml-auto sm:w-auto">
             <div className="flex items-baseline gap-2">
               <span
+                role="timer"
                 className="font-mono text-2xl tabular-nums tracking-tight"
                 aria-label="Active time"
               >
@@ -626,6 +655,7 @@ export function InterviewClient({
             </div>
             {view ? (
               <span
+                role="group"
                 className="font-mono text-[11px] tabular-nums text-muted-foreground"
                 aria-label="Session spend"
               >
@@ -795,6 +825,7 @@ export function InterviewClient({
 
           <div
             ref={transcriptRef}
+            role="log"
             aria-live="polite"
             aria-label="Transcript"
             tabIndex={0}

@@ -50,7 +50,7 @@ function Choice({
 }) {
   return (
     <label
-      className={`relative flex cursor-pointer items-center gap-2.5 rounded-full border px-3.5 py-2 text-sm transition-colors focus-within:ring-1 focus-within:ring-primary/60 ${
+      className={`relative flex cursor-pointer items-center gap-2.5 rounded-full border px-3.5 py-2 text-sm transition-colors focus-within:ring-2 focus-within:ring-primary ${
         checked
           ? "border-primary/60 bg-primary/10 text-foreground"
           : "border-border text-muted-foreground hover:border-foreground/25 hover:text-foreground"
@@ -184,13 +184,18 @@ export function SetupForm({
             {cards.length} cards
           </span>
         </div>
-        <div className="flex max-h-[290px] flex-col gap-1 overflow-y-auto pr-1">
+        <div
+          role="group"
+          aria-label="Scenarios"
+          tabIndex={0}
+          className="flex max-h-[290px] flex-col gap-1 overflow-y-auto pr-1 focus-visible:ring-2 focus-visible:ring-primary"
+        >
           {cards.map((card, index) => {
             const checked = cardId === card.id;
             return (
               <label
                 key={card.id}
-                className={`group relative flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 transition-colors focus-within:ring-1 focus-within:ring-primary/60 ${
+                className={`group relative flex cursor-pointer items-start gap-3 rounded-xl border px-3 py-2.5 transition-colors focus-within:ring-2 focus-within:ring-primary ${
                   checked
                     ? "border-primary/50 bg-primary/[0.06]"
                     : "border-transparent hover:bg-accent/60"
@@ -314,7 +319,7 @@ export function SetupForm({
         <legend className="label">05 / Channel</legend>
         <div className="grid gap-2 sm:grid-cols-2">
           <label
-            className={`relative flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors focus-within:ring-1 focus-within:ring-primary/60 ${
+            className={`relative flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors focus-within:ring-2 focus-within:ring-primary ${
               input === "voice"
                 ? "border-primary/50 bg-primary/[0.06]"
                 : "border-border hover:border-foreground/25"
@@ -346,7 +351,7 @@ export function SetupForm({
             </span>
           </label>
           <label
-            className={`relative flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors focus-within:ring-1 focus-within:ring-primary/60 ${
+            className={`relative flex cursor-pointer items-start gap-3 rounded-xl border p-3.5 transition-colors focus-within:ring-2 focus-within:ring-primary ${
               input === "text"
                 ? "border-primary/50 bg-primary/[0.06]"
                 : "border-border hover:border-foreground/25"

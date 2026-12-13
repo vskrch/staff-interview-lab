@@ -110,7 +110,7 @@ export function ReplayClient({ sessionId }: { sessionId: string }) {
       const target = event.target;
       if (
         target instanceof HTMLElement &&
-        target.closest("input, textarea, select")
+        target.closest("input, textarea, select, [tabindex]")
       ) {
         return;
       }

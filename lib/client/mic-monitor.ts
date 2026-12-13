@@ -6,6 +6,11 @@
  */
 import { EnergyVad, type VadConfig, type VadEvent } from "@/lib/interview/vad";
 
+export interface MicGain {
+  gain: { value: number };
+  connect(node: unknown): void;
+}
+
 export interface MicAnalyser {
   fftSize: number;
   smoothingTimeConstant: number;
@@ -20,6 +25,7 @@ export interface MicAudioContext {
     connect(node: unknown): void;
   };
   createAnalyser(): MicAnalyser;
+  createGain?(): MicGain;
   close(): Promise<void> | void;
 }
 
@@ -27,6 +33,8 @@ export interface MicMonitorOptions {
   stream: MediaStream;
   config: VadConfig;
   intervalMs?: number;
+  /** Test seam; production derives a power of two from the sample rate. */
+  fftSize?: number;
   contextFactory?: () => MicAudioContext;
   onLevel?: (level: number) => void;
   onSpeechStarted?: () => void;
@@ -37,6 +45,8 @@ export interface MicMonitorOptions {
 const DEFAULT_INTERVAL_MS = 20;
 /** RMS that reads as a full meter. Speech sits around 0.02–0.15. */
 const LEVEL_CEILING = 0.2;
+const LEVEL_QUANTUM = 0.02;
+const LEVEL_INTERVAL_MS = 50;
 
 export function levelFromRms(rms: number): number {
   if (!Number.isFinite(rms) || rms <= 0) return 0;
@@ -45,13 +55,13 @@ export function levelFromRms(rms: number): number {
 
 export class MicMonitor {
   private readonly options: MicMonitorOptions;
-  private readonly vad: EnergyVad;
+  private vad: EnergyVad | null = null;
   private context: MicAudioContext | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private lastLevelAt = 0;
 
   constructor(options: MicMonitorOptions) {
     this.options = options;
-    this.vad = new EnergyVad(options.config);
   }
 
   get running(): boolean {
@@ -63,24 +73,45 @@ export class MicMonitor {
     const factory: () => MicAudioContext =
       this.options.contextFactory ?? (() => new AudioContext());
     const context = factory();
+    const intervalMs = this.options.intervalMs ?? DEFAULT_INTERVAL_MS;
     let analyser: MicAnalyser;
+    let fftSize: number;
+    let blockMs: number;
     try {
+      const sampleRate = Math.max(1, context.sampleRate);
+      const target = Math.round((sampleRate * intervalMs) / 1000);
+      fftSize =
+        this.options.fftSize ?? 2 ** Math.ceil(Math.log2(Math.max(32, target)));
+      blockMs = (fftSize / sampleRate) * 1000;
+
       const source = context.createMediaStreamSource(this.options.stream);
       analyser = context.createAnalyser();
-      analyser.fftSize = 1024;
+      analyser.fftSize = fftSize;
       analyser.smoothingTimeConstant = 0;
       source.connect(analyser);
-      analyser.connect(context.destination);
+      // A zero-gain tap keeps the analyser running without sending the mic to
+      // the speakers, where the interviewer's own TTS would barge in on itself.
+      const mute = context.createGain?.();
+      if (mute) {
+        mute.gain.value = 0;
+        analyser.connect(mute);
+        mute.connect(context.destination);
+      } else {
+        analyser.connect(context.destination);
+      }
+      // Match the VAD frame to the analyser block so consecutive reads are
+      // non-overlapping and `pending` cannot grow without bound.
+      this.vad = new EnergyVad(this.options.config, { frameMs: blockMs });
     } catch (cause) {
       void context.close();
       throw cause;
     }
     this.context = context;
-    const samples = new Float32Array(analyser.fftSize);
-    const intervalMs = this.options.intervalMs ?? DEFAULT_INTERVAL_MS;
+    const samples = new Float32Array(fftSize);
+    const tickMs = Math.max(intervalMs, blockMs);
     this.timer = setInterval(() => {
       this.tick(analyser, context, samples);
-    }, intervalMs);
+    }, tickMs);
   }
 
   stop(): void {
@@ -88,10 +119,11 @@ export class MicMonitor {
       clearInterval(this.timer);
       this.timer = null;
     }
+    this.vad?.reset();
+    this.vad = null;
     const context = this.context;
     this.context = null;
     if (context) void context.close();
-    this.vad.reset();
   }
 
   private tick(
@@ -104,12 +136,15 @@ export class MicMonitor {
       analyser.getFloatTimeDomainData(samples);
       for (const sample of samples) sumSquares += sample * sample;
       const rms = Math.sqrt(sumSquares / samples.length);
-      this.options.onLevel?.(levelFromRms(rms));
-      const events: VadEvent[] = this.vad.process(
-        samples,
-        context.sampleRate,
-        Date.now(),
-      );
+      const timestamp = Date.now();
+      const level = levelFromRms(rms);
+      const quantized = Math.round(level / LEVEL_QUANTUM) * LEVEL_QUANTUM;
+      if (timestamp - this.lastLevelAt >= LEVEL_INTERVAL_MS) {
+        this.lastLevelAt = timestamp;
+        this.options.onLevel?.(quantized);
+      }
+      const events: VadEvent[] =
+        this.vad?.process(samples, context.sampleRate, timestamp) ?? [];
       for (const event of events) {
         if (event.type === "speechStarted") this.options.onSpeechStarted?.();
         else this.options.onSpeechStopped?.();

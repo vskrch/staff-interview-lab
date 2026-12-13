@@ -12,6 +12,7 @@ export interface MouthSink {
   /** Schedule samples at an absolute sink time; returns their duration. */
   schedule(samples: Float32Array<ArrayBuffer>, atMs: number): number;
   stop(): void;
+  close?(): void;
 }
 
 export interface MouthHooks {
@@ -27,6 +28,8 @@ export class MouthController {
   private readonly sink: MouthSink;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private startedAtMs = 0;
+  /** Invalidates a read loop when playback is stopped or replaced. */
+  private generation = 0;
   playing = false;
   disabled = false;
   lastEventId: string | null = null;
@@ -66,6 +69,7 @@ export class MouthController {
   async speak(eventId: string): Promise<boolean> {
     if (this.disabled) return false;
     this.stop();
+    const generation = this.generation;
     this.lastEventId = eventId;
     try {
       const response = await this.fetchImpl(
@@ -84,7 +88,15 @@ export class MouthController {
       let cursorMs = Math.max(0, this.sink.currentTimeMs());
       let scheduledAny = false;
       for (;;) {
+        if (generation !== this.generation) {
+          void reader.cancel().catch(() => undefined);
+          return false;
+        }
         const { done, value } = await reader.read();
+        if (generation !== this.generation) {
+          void reader.cancel().catch(() => undefined);
+          return false;
+        }
         if (done) break;
         if (value.byteLength === 0) continue;
         const samples = pcm16ToFloat32(
@@ -111,12 +123,14 @@ export class MouthController {
       }
       const remaining = Math.max(0, cursorMs - this.sink.currentTimeMs());
       this.timer = setTimeout(() => {
+        if (generation !== this.generation) return;
         this.playing = false;
         this.timer = null;
         this.emit("audioEnded", { playedMs: remaining });
       }, remaining);
       return true;
     } catch (error) {
+      if (generation !== this.generation) return false;
       this.playing = false;
       this.fail(error instanceof Error ? error.message : "Speech failed");
       return false;
@@ -125,6 +139,7 @@ export class MouthController {
 
   /** Stop playback now; returns the milliseconds actually heard. */
   stop(): number {
+    this.generation += 1;
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
@@ -136,6 +151,12 @@ export class MouthController {
     this.playing = false;
     return Math.round(played);
   }
+
+  /** Release the audio context after the room unmounts. */
+  dispose(): void {
+    this.stop();
+    this.sink.close?.();
+  }
 }
 
 /** The browser sink: one AudioContext at the TTS sample rate, 24 kHz. */
@@ -146,6 +167,16 @@ export function createWebAudioSink(): MouthSink {
   const context = new AudioContext({ sampleRate: 24_000 });
   void context.resume().catch(() => undefined);
   let live: AudioBufferSourceNode[] = [];
+  const stopSources = () => {
+    for (const source of live) {
+      try {
+        source.stop();
+      } catch {
+        // Already stopped.
+      }
+    }
+    live = [];
+  };
   return {
     currentTimeMs: () => context.currentTime * 1000,
     schedule: (samples, atMs) => {
@@ -161,15 +192,10 @@ export function createWebAudioSink(): MouthSink {
       };
       return (samples.length / 24_000) * 1000;
     },
-    stop: () => {
-      for (const source of live) {
-        try {
-          source.stop();
-        } catch {
-          // Already stopped.
-        }
-      }
-      live = [];
+    stop: stopSources,
+    close: () => {
+      stopSources();
+      void context.close();
     },
   };
 }

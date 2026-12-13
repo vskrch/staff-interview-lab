@@ -36,6 +36,8 @@ The single home for known debt: inherited from the base, chosen deliberately by 
 | TD-19 | Architecture | JSONL storage has no queries across sessions | 1 | 1 | 3 | 6 | History search and analytics need a full scan | Move to SQLite behind the store interface ([ADR-0002](adr/0002-session-ledger.md)) | Trigger: search needed, or more than 1,000 sessions | open |
 | TD-20 | Architecture | Not ready for multiple users: state, locks and leases live in one process; there is no auth, no push and no transcript encryption | 1 | 1 | 5 | 2 | Blocks any hosted version | Postgres ledger keyed on `session_id, sequence`; leases in the database or Redis; SSE push; auth; a platform key with per-user metering and quotas; encryption and retention; security review H5 | Trigger: decision to host | open |
 
+| TD-22 | Accessibility | Excalidraw's own toolbar, zoom and footer controls have unlabeled buttons, a label/content mismatch and a top-level footer landmark | 4 | 2 | 3 | 18 | The whiteboard is a core surface, so screen-reader and keyboard users cannot fully operate it even though the app shell is clean | Keep the app shell under the stricter axe gate (moderate+); track upstream fixes; add a keyboard/text diagram fallback or patch the wrapper when the canvas becomes a release blocker | Trigger: Excalidraw upgrade, or a whiteboard accessibility requirement | open |
+
 \* TD-18 ranks low only because its effort needs humans. It still gates any claim of accuracy (SPEC §1), so H4 tracks it whatever its score.
 
 ## Phased plan

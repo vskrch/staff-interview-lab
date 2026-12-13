@@ -127,6 +127,44 @@ describe("MouthController", () => {
     expect(calls).toBe(3);
   });
 
+  it("stops scheduling when playback is interrupted mid-stream", async () => {
+    let push: (chunk: Uint8Array<ArrayBuffer>) => void = () => undefined;
+    let finish = () => undefined;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(pcmBytes(2_400));
+        push = (chunk) => {
+          controller.enqueue(chunk);
+        };
+        finish = () => {
+          controller.close();
+        };
+      },
+    });
+    const fetchImpl = (() =>
+      Promise.resolve(new Response(stream))) as typeof fetch;
+    const { controller, sink } = mouthWith(fetchImpl);
+    let firstScheduled: (() => void) | null = null;
+    const scheduled = new Promise<void>((resolve) => {
+      firstScheduled = resolve;
+    });
+    const schedule = sink.schedule.bind(sink);
+    sink.schedule = (samples, atMs) => {
+      const duration = schedule(samples, atMs);
+      firstScheduled?.();
+      return duration;
+    };
+
+    const speaking = controller.speak(turnId);
+    await scheduled;
+    controller.stop();
+    push(pcmBytes(2_400));
+    finish();
+
+    expect(await speaking).toBe(false);
+    expect(sink.scheduled).toHaveLength(1);
+  });
+
   it("keeps going after a failure that is followed by success", async () => {
     let calls = 0;
     const fetchImpl = (() => {
