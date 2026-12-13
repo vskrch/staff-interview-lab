@@ -2,10 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
+  deleteSession,
   fetchSession,
   runAssessment,
   type AssessmentView,
@@ -13,6 +15,17 @@ import {
   type SessionView,
 } from "@/lib/client/api";
 import { Whiteboard } from "@/app/interview/[id]/whiteboard";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 
 function textOf(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -123,6 +136,7 @@ function ScoreCard({ assessment }: { assessment: AssessmentView }) {
 }
 
 export function DebriefClient({ sessionId }: { sessionId: string }) {
+  const router = useRouter();
   const [view, setView] = useState<SessionView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -152,6 +166,17 @@ export function DebriefClient({ sessionId }: { sessionId: string }) {
     // retryAssessment only depends on the session id.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one automatic run
   }, [view]);
+
+  async function remove() {
+    setPending(true);
+    try {
+      await deleteSession(sessionId);
+      router.push("/sessions");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not delete");
+      setPending(false);
+    }
+  }
 
   async function retryAssessment() {
     setPending(true);
@@ -200,9 +225,45 @@ export function DebriefClient({ sessionId }: { sessionId: string }) {
             Ended: {view.state.endedReason}
           </span>
         ) : null}
-        <Link className="ml-auto text-sm underline" href="/sessions">
+        <a
+          className="ml-auto text-sm underline"
+          href={`/api/sessions/${sessionId}/export?format=json`}
+          download
+        >
+          Export JSON
+        </a>
+        <a
+          className="text-sm underline"
+          href={`/api/sessions/${sessionId}/export?format=md`}
+          download
+        >
+          Export Markdown
+        </a>
+        <Link className="text-sm underline" href="/sessions">
           All sessions
         </Link>
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button variant="destructive" size="sm" disabled={pending}>
+              Delete
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete this session?</AlertDialogTitle>
+              <AlertDialogDescription>
+                The transcript, diagram and debrief are removed from this
+                machine. This cannot be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep it</AlertDialogCancel>
+              <AlertDialogAction onClick={() => void remove()}>
+                Delete session
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </header>
 
       {error ? (

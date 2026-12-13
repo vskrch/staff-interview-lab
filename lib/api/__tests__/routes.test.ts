@@ -19,6 +19,7 @@ import {
 import { POST as appendEvent } from "@/app/api/sessions/[id]/events/route";
 import { POST as turn } from "@/app/api/sessions/[id]/turn/route";
 import { POST as assess } from "@/app/api/sessions/[id]/assessment/route";
+import { GET as exportSession } from "@/app/api/sessions/[id]/export/route";
 
 const content = loadContent();
 const CLIENT = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -96,6 +97,54 @@ async function create(): Promise<{
 function params(id: string): { params: Promise<{ id: string }> } {
   return { params: Promise.resolve({ id }) };
 }
+
+describe("GET /api/sessions/:id/export", () => {
+  it("rejects a format other than json or md with 400", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      const response = await exportSession(
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/export?format=xml`,
+        ),
+        params(sessionId),
+      );
+      expect(response.status).toBe(400);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("serves the ledger as JSON and the debrief as Markdown", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      const json = await exportSession(
+        new Request(`http://127.0.0.1:3000/api/sessions/${sessionId}/export`),
+        params(sessionId),
+      );
+      expect(json.status).toBe(200);
+      expect(json.headers.get("content-disposition")).toContain(".json");
+      const body = (await json.json()) as { events: { type: string }[] };
+      expect(body.events.map((event) => event.type)).toEqual([
+        "session_started",
+        "interviewer_turn",
+      ]);
+
+      const markdown = await exportSession(
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/export?format=md`,
+        ),
+        params(sessionId),
+      );
+      expect(markdown.status).toBe(200);
+      expect(markdown.headers.get("content-type")).toContain("text/markdown");
+      expect(await markdown.text()).toContain("# Debrief:");
+    } finally {
+      h.cleanup();
+    }
+  });
+});
 
 describe("POST /api/sessions/:id/assessment", () => {
   it("runs once, stores the assessment, and returns it on a second call", async () => {

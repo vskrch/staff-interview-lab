@@ -1,5 +1,7 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -59,7 +61,7 @@ test("setup to interview to debrief", async ({ page }) => {
   ];
   for (const [index, answer] of answers.entries()) {
     await input.fill(answer);
-    await page.getByRole("button", { name: "Send" }).click();
+    await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(transcript).toContainText(answer);
     if (index === 0) {
       await expect(transcript).toContainText("What breaks first", {
@@ -292,13 +294,13 @@ test("the interviewer-unavailable banner appears after failures and clears", asy
   await input.fill(
     "One queue, capped retries, and a dead letter path. [fail-brain]",
   );
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
 
   const banner = page.getByText("Interviewer unavailable, retrying.");
   await expect(banner).toBeVisible({ timeout: 30_000 });
 
   await input.fill("The receiver dedupes on the event id before doing work.");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(banner).not.toBeVisible({ timeout: 30_000 });
 
   expect(foreign).toEqual([]);
@@ -360,7 +362,7 @@ test("a failed assessment shows pending and the retry recovers", async ({
   await input.fill(
     "I would keep the outbox in the database and drain it with workers. [fail-assessor]",
   );
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByLabel("Transcript")).toContainText("outbox");
 
   await page.getByRole("button", { name: "End", exact: true }).click();
@@ -374,6 +376,122 @@ test("a failed assessment shows pending and the retry recovers", async ({
   await expect(page.getByText(/2\.0 \/ 4 at 100% coverage/)).toBeVisible({
     timeout: 20_000,
   });
+
+  expect(foreign).toEqual([]);
+});
+
+test("the P0 journey: drawing, debrief, both exports, a server restart and delete", async ({
+  page,
+}) => {
+  test.setTimeout(150_000);
+  const foreign: string[] = [];
+  await guardEgress(page, foreign);
+  const dataDir = join(tmpdir(), "interview-lab-e2e-data");
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start interview" }).click();
+  await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
+  const url = page.url();
+  const sessionId = String(url.split("/").pop());
+
+  const whiteboard = page.getByTestId("whiteboard");
+  await expect(whiteboard).toBeVisible();
+  await page.waitForSelector(".excalidraw canvas", { state: "visible" });
+  const box = await whiteboard.boundingBox();
+  const x = box?.x ?? 0;
+  const y = box?.y ?? 0;
+  await page.getByTestId("toolbar-rectangle").locator("..").click();
+  await page.waitForTimeout(250);
+  await page.mouse.move(x + 260, y + 160);
+  await page.mouse.down();
+  await page.waitForTimeout(80);
+  await page.mouse.move(x + 410, y + 270, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(2200);
+
+  const input = page.getByLabel("Your answer");
+  for (const answer of [
+    "I would keep the outbox in the same database and drain it with workers.",
+    "A receiver dedupes on the event id, so retries are safe.",
+  ]) {
+    await input.fill(answer);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByLabel("Transcript")).toContainText(answer);
+  }
+
+  await page.getByRole("button", { name: "End", exact: true }).click();
+  await page.getByRole("button", { name: "End session" }).click();
+  await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
+  await expect(page.getByText(/2\.0 \/ 4 at 100% coverage/)).toBeVisible({
+    timeout: 20_000,
+  });
+
+  const jsonDownload = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("link", { name: "Export JSON" }).click(),
+  ]);
+  const jsonPath = await jsonDownload[0].path();
+  const exported = JSON.parse(readFileSync(jsonPath, "utf8")) as {
+    events: { type: string; payload: { text?: string } }[];
+  };
+  expect(exported.events.map((event) => event.type)).toContain(
+    "diagram_revision",
+  );
+  expect(
+    exported.events.some(
+      (event) =>
+        event.payload.text ===
+        "A receiver dedupes on the event id, so retries are safe.",
+    ),
+  ).toBe(true);
+
+  const mdDownload = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("link", { name: "Export Markdown" }).click(),
+  ]);
+  const markdown = readFileSync(await mdDownload[0].path(), "utf8");
+  expect(markdown).toContain("# Debrief:");
+  expect(markdown).toContain("## Transcript");
+  expect(markdown).toContain("A receiver dedupes on the event id");
+
+  const child = spawn("npm", ["run", "start", "--", "-p", "3101"], {
+    cwd: process.cwd(),
+    env: {
+      ...process.env,
+      PROVIDER_MODE: "mock",
+      LAB_DATA_DIR: dataDir,
+      NEXT_TELEMETRY_DISABLED: "1",
+    },
+    stdio: "ignore",
+  });
+  try {
+    let listed: { id: string }[] = [];
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      try {
+        const response = await fetch("http://127.0.0.1:3101/api/sessions");
+        if (response.ok) {
+          const body = (await response.json()) as {
+            sessions: { id: string }[];
+          };
+          listed = body.sessions;
+          break;
+        }
+      } catch {
+        // The second server is still starting.
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    expect(listed.map((session) => session.id)).toContain(sessionId);
+  } finally {
+    child.kill("SIGTERM");
+  }
+
+  await page.getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("button", { name: "Delete session" }).click();
+  await page.waitForURL(/\/sessions$/);
+  await expect(page.locator(`a[href="/sessions/${sessionId}"]`)).toHaveCount(0);
+  expect(existsSync(join(dataDir, `${sessionId}.jsonl`))).toBe(false);
+  await expectNoSeriousAxe(page);
 
   expect(foreign).toEqual([]);
 });
