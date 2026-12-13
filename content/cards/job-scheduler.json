@@ -1,0 +1,222 @@
+{
+  "id": "job-scheduler",
+  "version": 1,
+  "title": "Scheduled job platform",
+  "prompt": "Design a service that runs scheduled jobs for many tenants, from one-off reminders to recurring maintenance, and starts each job close to its scheduled time.",
+  "levels": [
+    "senior",
+    "staff"
+  ],
+  "constraints": [
+    {
+      "id": "tenants",
+      "topic": "scale",
+      "text": "There are 50,000 tenants."
+    },
+    {
+      "id": "jobs",
+      "topic": "scale",
+      "text": "There are 2,000,000 active scheduled jobs."
+    },
+    {
+      "id": "due-rate",
+      "topic": "scale",
+      "text": "At the busiest minute, 20,000 jobs become due."
+    },
+    {
+      "id": "timing",
+      "topic": "latency",
+      "text": "p95 start delay must stay under 1 second."
+    },
+    {
+      "id": "runtime",
+      "topic": "execution",
+      "text": "A job may run for up to 15 minutes."
+    },
+    {
+      "id": "retries",
+      "topic": "reliability",
+      "text": "A failed job is retried up to 3 times before it is marked failed."
+    },
+    {
+      "id": "no-double-run",
+      "topic": "correctness",
+      "text": "A job must not run twice for the same scheduled time, even if a worker dies."
+    },
+    {
+      "id": "fairness",
+      "topic": "isolation",
+      "text": "One tenant with many due jobs must not delay other tenants."
+    },
+    {
+      "id": "big-tenant",
+      "topic": "scale",
+      "text": "A single tenant can create up to 1,000,000 jobs in one day."
+    },
+    {
+      "id": "history",
+      "topic": "operations",
+      "text": "Tenants can inspect the last 30 days of runs."
+    },
+    {
+      "id": "regions",
+      "topic": "availability",
+      "text": "The service runs in 3 regions, and each job belongs to one region.",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "ambiguities": [
+    {
+      "id": "scope",
+      "text": "Whether a missed run should fire late or be skipped is deliberately unspecified. If asked, say it is the candidate's call and ask them to state the requirement and its cost."
+    }
+  ],
+  "probes": [
+    {
+      "id": "due-storm",
+      "phase": "high_level",
+      "topic": "overload",
+      "scenario": "20,000 jobs become due in the same minute. Where does the work wait, and what bounds it?"
+    },
+    {
+      "id": "worker-death",
+      "phase": "deep_dive",
+      "topic": "failure",
+      "scenario": "A worker starts a job and dies before recording that it started. What does the tenant observe?"
+    },
+    {
+      "id": "tenant-heavy",
+      "phase": "high_level",
+      "topic": "isolation",
+      "scenario": "One tenant has 100,000 jobs due at the same second. What do other tenants see?"
+    },
+    {
+      "id": "slow-job",
+      "phase": "deep_dive",
+      "topic": "execution",
+      "scenario": "A job runs for its full 15 minutes while its next scheduled time arrives. What happens to the next run?"
+    },
+    {
+      "id": "backfill",
+      "phase": "deep_dive",
+      "topic": "overload",
+      "scenario": "A tenant creates 1,000,000 jobs for the same day. How does the system absorb the write burst?"
+    },
+    {
+      "id": "clock-drift",
+      "phase": "wrap_up",
+      "topic": "correctness",
+      "scenario": "Clocks in one region drift. Which jobs start early or late, and how would you notice?"
+    },
+    {
+      "id": "migration",
+      "phase": "deep_dive",
+      "topic": "evolution",
+      "scenario": "You must move scheduling state to a new store without missing or duplicating a run. How do you sequence it?",
+      "levels": [
+        "staff"
+      ]
+    },
+    {
+      "id": "region-loss",
+      "phase": "deep_dive",
+      "topic": "availability",
+      "scenario": "One of the 3 regions is lost with its due jobs. What happens to those jobs and to new ones?",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "leakPhrases": [
+    "leader election",
+    "shuffle sharding",
+    "hierarchical timing wheel",
+    "transactional outbox",
+    "idempotency key",
+    "lease",
+    "exponential backoff",
+    "dead letter queue",
+    "two-phase commit",
+    "cron expression"
+  ],
+  "authorNotes": "Original synthetic scenario; all numbers are invented. Accept any durable scheduling design that meets the constraints.",
+  "hints": [
+    {
+      "phase": "requirements",
+      "level": 1,
+      "text": "Which requirement decides the shape of this design?"
+    },
+    {
+      "phase": "requirements",
+      "level": 2,
+      "text": "Who uses it, at what scale, and what must never fail?"
+    },
+    {
+      "phase": "requirements",
+      "level": 3,
+      "text": "Which requirements conflict, and which one would you trade away?"
+    },
+    {
+      "phase": "estimation",
+      "level": 1,
+      "text": "Which quantity would you estimate first?"
+    },
+    {
+      "phase": "estimation",
+      "level": 2,
+      "text": "What peak-to-average ratio would you assume, and why?"
+    },
+    {
+      "phase": "estimation",
+      "level": 3,
+      "text": "Which estimate would change your design if it were ten times larger?"
+    },
+    {
+      "phase": "api_data",
+      "level": 1,
+      "text": "Which operations does the client call first?"
+    },
+    {
+      "phase": "api_data",
+      "level": 2,
+      "text": "What does one core record hold, and what identifies it?"
+    },
+    {
+      "phase": "api_data",
+      "level": 3,
+      "text": "Which failure between the client and the store changes the contract?"
+    },
+    {
+      "phase": "high_level",
+      "level": 1,
+      "text": "Which component owns the critical path?"
+    },
+    {
+      "phase": "high_level",
+      "level": 2,
+      "text": "What happens to a request when the busiest part is unavailable?"
+    },
+    {
+      "phase": "high_level",
+      "level": 3,
+      "text": "Where does the design amplify load, and what bounds it?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 1,
+      "text": "Walk through one request end to end."
+    },
+    {
+      "phase": "deep_dive",
+      "level": 2,
+      "text": "What happens on retry, and how does the receiver cope?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 3,
+      "text": "Which consistency guarantee are you relying on, and where does it break?"
+    }
+  ]
+}

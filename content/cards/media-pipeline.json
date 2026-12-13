@@ -1,0 +1,217 @@
+{
+  "id": "media-pipeline",
+  "version": 1,
+  "title": "Media processing pipeline",
+  "prompt": "Design a pipeline that accepts uploaded photos and videos, processes them into several formats, and makes them available for playback.",
+  "levels": [
+    "senior",
+    "staff"
+  ],
+  "constraints": [
+    {
+      "id": "uploads",
+      "topic": "scale",
+      "text": "The service accepts 1,000,000 uploads per day."
+    },
+    {
+      "id": "formats",
+      "topic": "scope",
+      "text": "Each upload is converted into 10 output formats."
+    },
+    {
+      "id": "start",
+      "topic": "latency",
+      "text": "p95 time from upload to a playable first format is at most 1 minute."
+    },
+    {
+      "id": "storage",
+      "topic": "scale",
+      "text": "The pipeline stores 100 TB of new output per day."
+    },
+    {
+      "id": "retry",
+      "topic": "failure",
+      "text": "A failed conversion is retried up to 3 times."
+    },
+    {
+      "id": "reprocess",
+      "topic": "operations",
+      "text": "An operator can reprocess any upload from the last 24 hours."
+    },
+    {
+      "id": "large",
+      "topic": "scale",
+      "text": "A single video can be 100 GB."
+    },
+    {
+      "id": "rights",
+      "topic": "security",
+      "text": "A user can delete an upload and all derived outputs."
+    },
+    {
+      "id": "progress",
+      "topic": "semantics",
+      "text": "The client can show conversion progress per format."
+    },
+    {
+      "id": "regions",
+      "topic": "availability",
+      "text": "Processing runs in 4 regions and uploads can land in any of them.",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "ambiguities": [
+    {
+      "id": "scope",
+      "text": "Whether conversion starts before the upload finishes is deliberately unspecified. If asked, say it is the candidate's call and ask them to state the failure modes."
+    }
+  ],
+  "probes": [
+    {
+      "id": "viral",
+      "phase": "high_level",
+      "topic": "overload",
+      "scenario": "One creator uploads 10,000 files in an hour. What happens to other users' conversions?"
+    },
+    {
+      "id": "long-video",
+      "phase": "deep_dive",
+      "topic": "scale",
+      "scenario": "A 100 GB video is uploaded and the worker dies at 80 percent. Do you restart from zero?"
+    },
+    {
+      "id": "delete",
+      "phase": "deep_dive",
+      "topic": "security",
+      "scenario": "A user deletes an upload while 5 conversions are running. What happens to their outputs?"
+    },
+    {
+      "id": "progress",
+      "phase": "deep_dive",
+      "topic": "semantics",
+      "scenario": "A client polls progress every second for 10 formats. How do you answer cheaply?"
+    },
+    {
+      "id": "retry",
+      "phase": "deep_dive",
+      "topic": "failure",
+      "scenario": "A conversion fails 3 times on the same input. What does the user see?"
+    },
+    {
+      "id": "cost",
+      "phase": "wrap_up",
+      "topic": "operations",
+      "scenario": "How do you find the uploads that consume the most processing time?"
+    },
+    {
+      "id": "migration",
+      "phase": "deep_dive",
+      "topic": "evolution",
+      "scenario": "You must change the output format set for existing uploads without a full reprocess. How?",
+      "levels": [
+        "staff"
+      ]
+    },
+    {
+      "id": "region-loss",
+      "phase": "deep_dive",
+      "topic": "availability",
+      "scenario": "One of the 4 regions is lost with running conversions. What is recoverable?",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "leakPhrases": [
+    "content-addressed storage",
+    "job queue",
+    "dead letter queue",
+    "exponential backoff",
+    "idempotency key",
+    "fan-out",
+    "tiered storage",
+    "lease",
+    "consistent hashing",
+    "circuit breaker"
+  ],
+  "authorNotes": "Original synthetic scenario; all numbers are invented. Accept any design that keeps outputs consistent with deletions.",
+  "hints": [
+    {
+      "phase": "requirements",
+      "level": 1,
+      "text": "Which requirement decides the shape of this design?"
+    },
+    {
+      "phase": "requirements",
+      "level": 2,
+      "text": "Who uses it, at what scale, and what must never fail?"
+    },
+    {
+      "phase": "requirements",
+      "level": 3,
+      "text": "Which requirements conflict, and which one would you trade away?"
+    },
+    {
+      "phase": "estimation",
+      "level": 1,
+      "text": "Which quantity would you estimate first?"
+    },
+    {
+      "phase": "estimation",
+      "level": 2,
+      "text": "What peak-to-average ratio would you assume, and why?"
+    },
+    {
+      "phase": "estimation",
+      "level": 3,
+      "text": "Which estimate would change your design if it were ten times larger?"
+    },
+    {
+      "phase": "api_data",
+      "level": 1,
+      "text": "Which operations does the client call first?"
+    },
+    {
+      "phase": "api_data",
+      "level": 2,
+      "text": "What does one core record hold, and what identifies it?"
+    },
+    {
+      "phase": "api_data",
+      "level": 3,
+      "text": "Which failure between the client and the store changes the contract?"
+    },
+    {
+      "phase": "high_level",
+      "level": 1,
+      "text": "Which component owns the critical path?"
+    },
+    {
+      "phase": "high_level",
+      "level": 2,
+      "text": "What happens to a request when the busiest part is unavailable?"
+    },
+    {
+      "phase": "high_level",
+      "level": 3,
+      "text": "Where does the design amplify load, and what bounds it?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 1,
+      "text": "Walk through one request end to end."
+    },
+    {
+      "phase": "deep_dive",
+      "level": 2,
+      "text": "What happens on retry, and how does the receiver cope?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 3,
+      "text": "Which consistency guarantee are you relying on, and where does it break?"
+    }
+  ]
+}

@@ -20,10 +20,13 @@ test("text interview runs on every supported browser", async ({ page }) => {
   await page.getByRole("button", { name: "Start interview" }).click();
   await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
 
+  const transcript = page.getByLabel("Transcript");
+  await expect(transcript).toContainText("Take a moment", { timeout: 20_000 });
   const input = page.getByLabel("Your answer");
   const answer =
     "The outbox row is written in the same transaction, and workers dedupe on the event id.";
   await input.fill(answer);
+  await expect(input).toHaveValue(answer);
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByLabel("Transcript")).toContainText(answer);
 

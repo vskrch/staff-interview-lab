@@ -1,0 +1,217 @@
+{
+  "id": "rate-limiter",
+  "version": 1,
+  "title": "Shared API rate limiter",
+  "prompt": "Design a rate limiter shared by a fleet of services at the edge of an API platform, so each caller stays within its quota without adding a noticeable delay.",
+  "levels": [
+    "senior",
+    "staff"
+  ],
+  "constraints": [
+    {
+      "id": "services",
+      "topic": "scale",
+      "text": "There are 1,000 calling services."
+    },
+    {
+      "id": "traffic",
+      "topic": "scale",
+      "text": "The platform serves 5,000,000 requests per second at peak."
+    },
+    {
+      "id": "window",
+      "topic": "semantics",
+      "text": "Limits are enforced over a 1 second window."
+    },
+    {
+      "id": "change",
+      "topic": "operations",
+      "text": "A limit change must take effect within 2 seconds."
+    },
+    {
+      "id": "latency",
+      "topic": "latency",
+      "text": "The limiter adds at most 1 millisecond to p99 request latency."
+    },
+    {
+      "id": "availability",
+      "topic": "availability",
+      "text": "The limiter must stay available through the loss of any one region."
+    },
+    {
+      "id": "quotas",
+      "topic": "semantics",
+      "text": "Each caller has its own quota, and some callers share a quota with a partner."
+    },
+    {
+      "id": "deny",
+      "topic": "correctness",
+      "text": "A rejected request must never reach the upstream service."
+    },
+    {
+      "id": "fail-open",
+      "topic": "failure",
+      "text": "When the limiter cannot decide, the platform's policy for that route applies."
+    },
+    {
+      "id": "regions",
+      "topic": "availability",
+      "text": "The platform runs in 3 regions and traffic is routed to the nearest one.",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "ambiguities": [
+    {
+      "id": "scope",
+      "text": "Whether a limit is a hard ceiling or a target with a small burst allowance is deliberately unspecified. If asked, say it is the candidate's call and ask them to state the consequence."
+    }
+  ],
+  "probes": [
+    {
+      "id": "hot-key",
+      "phase": "high_level",
+      "topic": "scale",
+      "scenario": "One caller sends 1,000,000 requests per second. What does that do to the nodes that track its quota?"
+    },
+    {
+      "id": "limit-change",
+      "phase": "deep_dive",
+      "topic": "operations",
+      "scenario": "An operator lowers a limit from 10,000 to 1,000 requests per second. What happens to traffic already in flight?"
+    },
+    {
+      "id": "partition",
+      "phase": "deep_dive",
+      "topic": "failure",
+      "scenario": "The link between two regions breaks while both keep serving. What does a caller experience?"
+    },
+    {
+      "id": "clock",
+      "phase": "deep_dive",
+      "topic": "correctness",
+      "scenario": "Two regions disagree about the current second. How do you keep the window consistent?"
+    },
+    {
+      "id": "shared-quota",
+      "phase": "deep_dive",
+      "topic": "semantics",
+      "scenario": "Two partner services share a quota and both burst at once. How is the remainder divided?"
+    },
+    {
+      "id": "reporting",
+      "phase": "wrap_up",
+      "topic": "operations",
+      "scenario": "A caller disputes a rejection. What evidence can you show them?"
+    },
+    {
+      "id": "migration",
+      "phase": "deep_dive",
+      "topic": "evolution",
+      "scenario": "You must replace the limiter without a single rejected request during the change. How?",
+      "levels": [
+        "staff"
+      ]
+    },
+    {
+      "id": "region-loss",
+      "phase": "deep_dive",
+      "topic": "availability",
+      "scenario": "One of the 3 regions is lost. How does the remaining fleet keep enforcing quotas?",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "leakPhrases": [
+    "token bucket",
+    "sliding window",
+    "leaky bucket",
+    "consistent hashing",
+    "local cache",
+    "gossip protocol",
+    "quorum",
+    "fail open",
+    "circuit breaker",
+    "shuffle sharding"
+  ],
+  "authorNotes": "Original synthetic scenario; all numbers are invented. Accept any design that keeps a per-caller decision without a synchronous global lock.",
+  "hints": [
+    {
+      "phase": "requirements",
+      "level": 1,
+      "text": "Which requirement decides the shape of this design?"
+    },
+    {
+      "phase": "requirements",
+      "level": 2,
+      "text": "Who uses it, at what scale, and what must never fail?"
+    },
+    {
+      "phase": "requirements",
+      "level": 3,
+      "text": "Which requirements conflict, and which one would you trade away?"
+    },
+    {
+      "phase": "estimation",
+      "level": 1,
+      "text": "Which quantity would you estimate first?"
+    },
+    {
+      "phase": "estimation",
+      "level": 2,
+      "text": "What peak-to-average ratio would you assume, and why?"
+    },
+    {
+      "phase": "estimation",
+      "level": 3,
+      "text": "Which estimate would change your design if it were ten times larger?"
+    },
+    {
+      "phase": "api_data",
+      "level": 1,
+      "text": "Which operations does the client call first?"
+    },
+    {
+      "phase": "api_data",
+      "level": 2,
+      "text": "What does one core record hold, and what identifies it?"
+    },
+    {
+      "phase": "api_data",
+      "level": 3,
+      "text": "Which failure between the client and the store changes the contract?"
+    },
+    {
+      "phase": "high_level",
+      "level": 1,
+      "text": "Which component owns the critical path?"
+    },
+    {
+      "phase": "high_level",
+      "level": 2,
+      "text": "What happens to a request when the busiest part is unavailable?"
+    },
+    {
+      "phase": "high_level",
+      "level": 3,
+      "text": "Where does the design amplify load, and what bounds it?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 1,
+      "text": "Walk through one request end to end."
+    },
+    {
+      "phase": "deep_dive",
+      "level": 2,
+      "text": "What happens on retry, and how does the receiver cope?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 3,
+      "text": "Which consistency guarantee are you relying on, and where does it break?"
+    }
+  ]
+}

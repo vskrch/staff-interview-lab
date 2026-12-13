@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { loadContent } from "@/lib/interview/content";
 import { createEngine } from "@/lib/interview/engine";
 import { FakeClock, LedgerStore } from "@/lib/interview/store";
+import { validateDecision } from "@/lib/interview/validate";
 import { createHeuristicBrain } from "@/lib/providers/mock-brain";
 import { createMockEvaluator } from "@/lib/providers/mock-evaluator";
 import { setRuntimeForTests, type Runtime } from "@/lib/api/runtime";
@@ -978,6 +979,54 @@ describe("drill assessment", () => {
         body.assessment.dimensions.map((d) => d.dimensionId).sort(),
       ).toEqual(["communication", "sizing"]);
       expect(body.assessment.overall).toBeNull();
+    } finally {
+      h.cleanup();
+    }
+  });
+});
+
+describe("card library", () => {
+  it("starts a session on every card and validates every opening", async () => {
+    const h = install();
+    try {
+      expect(content.cards).toHaveLength(12);
+      for (const card of content.cards) {
+        const response = await createSession(
+          jsonRequest("http://127.0.0.1:3000/api/sessions", "POST", {
+            cardId: card.id,
+            level: "senior",
+            durationMin: 45,
+            input: "text",
+            clientId: CLIENT,
+          }),
+        );
+        expect({ card: card.id, status: response.status }).toEqual({
+          card: card.id,
+          status: 201,
+        });
+        const { sessionId } = (await response.json()) as { sessionId: string };
+        const events = h.store.events(sessionId);
+        const opening = events.find(
+          (event) => event.type === "interviewer_turn",
+        );
+        expect({ card: card.id, opening: opening !== undefined }).toEqual({
+          card: card.id,
+          opening: true,
+        });
+        if (!opening) continue;
+        const result = validateDecision({
+          raw: opening.payload.decision,
+          state: h.store.state(sessionId),
+          card,
+          policy: content.policy,
+          events,
+          gate: "turn",
+        });
+        expect({ card: card.id, ok: result.ok }).toEqual({
+          card: card.id,
+          ok: true,
+        });
+      }
     } finally {
       h.cleanup();
     }

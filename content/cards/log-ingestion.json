@@ -1,0 +1,217 @@
+{
+  "id": "log-ingestion",
+  "version": 1,
+  "title": "Central log ingestion",
+  "prompt": "Design a pipeline that collects logs from a large fleet, stores them cheaply and makes recent logs searchable within seconds.",
+  "levels": [
+    "senior",
+    "staff"
+  ],
+  "constraints": [
+    {
+      "id": "hosts",
+      "topic": "scale",
+      "text": "There are 500,000 hosts."
+    },
+    {
+      "id": "volume",
+      "topic": "scale",
+      "text": "The fleet produces 20 TB of logs per day."
+    },
+    {
+      "id": "rate",
+      "topic": "scale",
+      "text": "At peak the fleet produces 100,000 events per second."
+    },
+    {
+      "id": "retention",
+      "topic": "operations",
+      "text": "Logs are kept for 30 days."
+    },
+    {
+      "id": "search",
+      "topic": "latency",
+      "text": "p95 search over the last 24 hours returns in at most 5 seconds."
+    },
+    {
+      "id": "loss",
+      "topic": "correctness",
+      "text": "A log line acknowledged to the host must not be lost."
+    },
+    {
+      "id": "duplicates",
+      "topic": "semantics",
+      "text": "Duplicate log lines are acceptable if they are rare."
+    },
+    {
+      "id": "backpressure",
+      "topic": "failure",
+      "text": "A host that cannot keep up must not block the rest of the fleet."
+    },
+    {
+      "id": "access",
+      "topic": "security",
+      "text": "Tenants can read only their own logs."
+    },
+    {
+      "id": "regions",
+      "topic": "availability",
+      "text": "Ingestion runs in 3 regions and hosts may fail over.",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "ambiguities": [
+    {
+      "id": "scope",
+      "text": "Whether search must cover logs older than 24 hours is deliberately unspecified. If asked, say it is the candidate's call and ask them to state the cost."
+    }
+  ],
+  "probes": [
+    {
+      "id": "hot-host",
+      "phase": "high_level",
+      "topic": "overload",
+      "scenario": "One host emits 1,000,000 lines in a minute after a crash loop. What happens to the rest of the fleet?"
+    },
+    {
+      "id": "search-old",
+      "phase": "deep_dive",
+      "topic": "operations",
+      "scenario": "A user searches for an incident from 20 days ago. How does that query differ from a recent one?"
+    },
+    {
+      "id": "storage-failure",
+      "phase": "deep_dive",
+      "topic": "failure",
+      "scenario": "A storage node dies while holding the only copy of a recent block. What is lost?"
+    },
+    {
+      "id": "schema",
+      "phase": "deep_dive",
+      "topic": "semantics",
+      "scenario": "A tenant adds a new field to its log lines. How does search handle it without a migration?"
+    },
+    {
+      "id": "tenant-leak",
+      "phase": "deep_dive",
+      "topic": "security",
+      "scenario": "A query accidentally spans two tenants. What prevents a leak?"
+    },
+    {
+      "id": "retention",
+      "phase": "wrap_up",
+      "topic": "operations",
+      "scenario": "Day 30 arrives for a block that is still being read. What happens?"
+    },
+    {
+      "id": "migration",
+      "phase": "deep_dive",
+      "topic": "evolution",
+      "scenario": "You must change the storage format for 30 days of logs without stopping ingestion. How?",
+      "levels": [
+        "staff"
+      ]
+    },
+    {
+      "id": "region-loss",
+      "phase": "deep_dive",
+      "topic": "availability",
+      "scenario": "One of the 3 regions is lost with unindexed logs. What does the user see?",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "leakPhrases": [
+    "write-ahead log",
+    "LSM tree",
+    "inverted index",
+    "columnar storage",
+    "bloom filter",
+    "consistent hashing",
+    "replication factor",
+    "backpressure",
+    "dead letter queue",
+    "tiered storage"
+  ],
+  "authorNotes": "Original synthetic scenario; all numbers are invented. Accept any design that acknowledges durably before dropping data.",
+  "hints": [
+    {
+      "phase": "requirements",
+      "level": 1,
+      "text": "Which requirement decides the shape of this design?"
+    },
+    {
+      "phase": "requirements",
+      "level": 2,
+      "text": "Who uses it, at what scale, and what must never fail?"
+    },
+    {
+      "phase": "requirements",
+      "level": 3,
+      "text": "Which requirements conflict, and which one would you trade away?"
+    },
+    {
+      "phase": "estimation",
+      "level": 1,
+      "text": "Which quantity would you estimate first?"
+    },
+    {
+      "phase": "estimation",
+      "level": 2,
+      "text": "What peak-to-average ratio would you assume, and why?"
+    },
+    {
+      "phase": "estimation",
+      "level": 3,
+      "text": "Which estimate would change your design if it were ten times larger?"
+    },
+    {
+      "phase": "api_data",
+      "level": 1,
+      "text": "Which operations does the client call first?"
+    },
+    {
+      "phase": "api_data",
+      "level": 2,
+      "text": "What does one core record hold, and what identifies it?"
+    },
+    {
+      "phase": "api_data",
+      "level": 3,
+      "text": "Which failure between the client and the store changes the contract?"
+    },
+    {
+      "phase": "high_level",
+      "level": 1,
+      "text": "Which component owns the critical path?"
+    },
+    {
+      "phase": "high_level",
+      "level": 2,
+      "text": "What happens to a request when the busiest part is unavailable?"
+    },
+    {
+      "phase": "high_level",
+      "level": 3,
+      "text": "Where does the design amplify load, and what bounds it?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 1,
+      "text": "Walk through one request end to end."
+    },
+    {
+      "phase": "deep_dive",
+      "level": 2,
+      "text": "What happens on retry, and how does the receiver cope?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 3,
+      "text": "Which consistency guarantee are you relying on, and where does it break?"
+    }
+  ]
+}

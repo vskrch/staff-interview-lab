@@ -1,0 +1,217 @@
+{
+  "id": "file-sync",
+  "version": 1,
+  "title": "Multi-device file sync",
+  "prompt": "Design a service that keeps a user's files in sync across many devices, including edits made offline, without losing data.",
+  "levels": [
+    "senior",
+    "staff"
+  ],
+  "constraints": [
+    {
+      "id": "devices",
+      "topic": "scale",
+      "text": "A user can have 5,000,000 devices registered in total across all accounts."
+    },
+    {
+      "id": "volume",
+      "topic": "scale",
+      "text": "The service stores 2 TB of new file content per day."
+    },
+    {
+      "id": "offline",
+      "topic": "semantics",
+      "text": "A device can stay offline for 5 minutes and still merge its edits."
+    },
+    {
+      "id": "latency",
+      "topic": "latency",
+      "text": "p95 time from an edit to another online device is at most 30 seconds."
+    },
+    {
+      "id": "conflict",
+      "topic": "correctness",
+      "text": "When two devices edit the same file offline, no edit may be silently discarded."
+    },
+    {
+      "id": "versions",
+      "topic": "operations",
+      "text": "A user can restore any file version from the last 30 days."
+    },
+    {
+      "id": "large-file",
+      "topic": "scale",
+      "text": "A single file can be 10 GB."
+    },
+    {
+      "id": "quota",
+      "topic": "scale",
+      "text": "Each account has a 1 TB storage quota."
+    },
+    {
+      "id": "encryption",
+      "topic": "security",
+      "text": "File content is encrypted at rest, and the service cannot read it."
+    },
+    {
+      "id": "regions",
+      "topic": "availability",
+      "text": "Accounts are spread over 3 regions and a user may move between them.",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "ambiguities": [
+    {
+      "id": "scope",
+      "text": "Whether a conflict merges automatically or asks the user is deliberately unspecified. If asked, say it is the candidate's call and ask them to state the user experience."
+    }
+  ],
+  "probes": [
+    {
+      "id": "offline-edit",
+      "phase": "deep_dive",
+      "topic": "correctness",
+      "scenario": "Two devices edit the same paragraph offline. What does each user see when both reconnect?"
+    },
+    {
+      "id": "large-file",
+      "phase": "deep_dive",
+      "topic": "scale",
+      "scenario": "A device uploads a 10 GB file on a slow link and disconnects halfway. What does the service keep?"
+    },
+    {
+      "id": "many-devices",
+      "phase": "high_level",
+      "topic": "scale",
+      "scenario": "One account registers 100,000 devices that all poll for changes. What does that do to the servers?"
+    },
+    {
+      "id": "rename",
+      "phase": "deep_dive",
+      "topic": "correctness",
+      "scenario": "One device renames a folder while another adds a file inside it. What is the final tree?"
+    },
+    {
+      "id": "restore",
+      "phase": "wrap_up",
+      "topic": "operations",
+      "scenario": "A user restores a 30-day-old version. How do other devices learn about it?"
+    },
+    {
+      "id": "encryption",
+      "phase": "deep_dive",
+      "topic": "security",
+      "scenario": "The service cannot read content. How does it detect that two files conflict?"
+    },
+    {
+      "id": "migration",
+      "phase": "deep_dive",
+      "topic": "evolution",
+      "scenario": "You must move file metadata to a new schema while devices keep syncing. How?",
+      "levels": [
+        "staff"
+      ]
+    },
+    {
+      "id": "region-loss",
+      "phase": "deep_dive",
+      "topic": "availability",
+      "scenario": "One of the 3 regions is lost with unsynced changes. What is recoverable?",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "leakPhrases": [
+    "vector clock",
+    "CRDT",
+    "content-addressed storage",
+    "merkle tree",
+    "chunking",
+    "conflict-free merge",
+    "write-ahead log",
+    "lease",
+    "consistent hashing",
+    "two-phase commit"
+  ],
+  "authorNotes": "Original synthetic scenario; all numbers are invented. Accept any design that never silently drops an offline edit.",
+  "hints": [
+    {
+      "phase": "requirements",
+      "level": 1,
+      "text": "Which requirement decides the shape of this design?"
+    },
+    {
+      "phase": "requirements",
+      "level": 2,
+      "text": "Who uses it, at what scale, and what must never fail?"
+    },
+    {
+      "phase": "requirements",
+      "level": 3,
+      "text": "Which requirements conflict, and which one would you trade away?"
+    },
+    {
+      "phase": "estimation",
+      "level": 1,
+      "text": "Which quantity would you estimate first?"
+    },
+    {
+      "phase": "estimation",
+      "level": 2,
+      "text": "What peak-to-average ratio would you assume, and why?"
+    },
+    {
+      "phase": "estimation",
+      "level": 3,
+      "text": "Which estimate would change your design if it were ten times larger?"
+    },
+    {
+      "phase": "api_data",
+      "level": 1,
+      "text": "Which operations does the client call first?"
+    },
+    {
+      "phase": "api_data",
+      "level": 2,
+      "text": "What does one core record hold, and what identifies it?"
+    },
+    {
+      "phase": "api_data",
+      "level": 3,
+      "text": "Which failure between the client and the store changes the contract?"
+    },
+    {
+      "phase": "high_level",
+      "level": 1,
+      "text": "Which component owns the critical path?"
+    },
+    {
+      "phase": "high_level",
+      "level": 2,
+      "text": "What happens to a request when the busiest part is unavailable?"
+    },
+    {
+      "phase": "high_level",
+      "level": 3,
+      "text": "Where does the design amplify load, and what bounds it?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 1,
+      "text": "Walk through one request end to end."
+    },
+    {
+      "phase": "deep_dive",
+      "level": 2,
+      "text": "What happens on retry, and how does the receiver cope?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 3,
+      "text": "Which consistency guarantee are you relying on, and where does it break?"
+    }
+  ]
+}

@@ -1,0 +1,217 @@
+{
+  "id": "chat-presence",
+  "version": 1,
+  "title": "Chat presence",
+  "prompt": "Design presence for a chat product: show which users are online and typing, with low delay and without overloading the rest of the system.",
+  "levels": [
+    "senior",
+    "staff"
+  ],
+  "constraints": [
+    {
+      "id": "users",
+      "topic": "scale",
+      "text": "There are 50,000,000 concurrent users."
+    },
+    {
+      "id": "heartbeat",
+      "topic": "semantics",
+      "text": "A client reports presence every 30 seconds."
+    },
+    {
+      "id": "typing",
+      "topic": "latency",
+      "text": "A typing indicator reaches the other user within 200 milliseconds at p95."
+    },
+    {
+      "id": "changes",
+      "topic": "scale",
+      "text": "At peak there are 1,000,000 presence changes per second."
+    },
+    {
+      "id": "offline",
+      "topic": "correctness",
+      "text": "A user who closes the app must appear offline within 60 seconds."
+    },
+    {
+      "id": "fanout",
+      "topic": "scale",
+      "text": "A user can have 5,000 friends who all see their status."
+    },
+    {
+      "id": "reconnect",
+      "topic": "failure",
+      "text": "A client may reconnect after a network drop and must recover its state."
+    },
+    {
+      "id": "privacy",
+      "topic": "security",
+      "text": "A user can hide presence from selected friends."
+    },
+    {
+      "id": "consistency",
+      "topic": "semantics",
+      "text": "Two friends may briefly disagree about a third user's status."
+    },
+    {
+      "id": "regions",
+      "topic": "availability",
+      "text": "Users connect to 3 regions and may move between them.",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "ambiguities": [
+    {
+      "id": "scope",
+      "text": "Whether typing indicators are stored or only forwarded is deliberately unspecified. If asked, say it is the candidate's call and ask them to state the cost."
+    }
+  ],
+  "probes": [
+    {
+      "id": "thundering-herd",
+      "phase": "high_level",
+      "topic": "overload",
+      "scenario": "A region restarts and 10,000,000 clients reconnect at once. What happens to presence traffic?"
+    },
+    {
+      "id": "last-seen",
+      "phase": "deep_dive",
+      "topic": "semantics",
+      "scenario": "A user disconnects abruptly. How does their last-seen time become correct?"
+    },
+    {
+      "id": "popular-user",
+      "phase": "high_level",
+      "topic": "scale",
+      "scenario": "A user with 5,000 friends comes online. What work does that single change create?"
+    },
+    {
+      "id": "typing",
+      "phase": "deep_dive",
+      "topic": "latency",
+      "scenario": "A user types and deletes a message repeatedly. How many updates reach their friend?"
+    },
+    {
+      "id": "privacy",
+      "phase": "deep_dive",
+      "topic": "security",
+      "scenario": "A friend is removed from the hidden list while both are online. What changes for them?"
+    },
+    {
+      "id": "reconnect",
+      "phase": "wrap_up",
+      "topic": "failure",
+      "scenario": "A mobile client reconnects after 10 minutes offline. What state does it need?"
+    },
+    {
+      "id": "migration",
+      "phase": "deep_dive",
+      "topic": "evolution",
+      "scenario": "You must move presence state to a new store while users stay online. How?",
+      "levels": [
+        "staff"
+      ]
+    },
+    {
+      "id": "region-loss",
+      "phase": "deep_dive",
+      "topic": "availability",
+      "scenario": "One of the 3 regions is lost. What do its users and their friends see?",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "leakPhrases": [
+    "pub-sub",
+    "consistent hashing",
+    "presence fan-out",
+    "heartbeat",
+    "last-write-wins",
+    "CRDT",
+    "shuffle sharding",
+    "backpressure",
+    "TTL",
+    "gossip protocol"
+  ],
+  "authorNotes": "Original synthetic scenario; all numbers are invented. Accept any design that tolerates stale presence.",
+  "hints": [
+    {
+      "phase": "requirements",
+      "level": 1,
+      "text": "Which requirement decides the shape of this design?"
+    },
+    {
+      "phase": "requirements",
+      "level": 2,
+      "text": "Who uses it, at what scale, and what must never fail?"
+    },
+    {
+      "phase": "requirements",
+      "level": 3,
+      "text": "Which requirements conflict, and which one would you trade away?"
+    },
+    {
+      "phase": "estimation",
+      "level": 1,
+      "text": "Which quantity would you estimate first?"
+    },
+    {
+      "phase": "estimation",
+      "level": 2,
+      "text": "What peak-to-average ratio would you assume, and why?"
+    },
+    {
+      "phase": "estimation",
+      "level": 3,
+      "text": "Which estimate would change your design if it were ten times larger?"
+    },
+    {
+      "phase": "api_data",
+      "level": 1,
+      "text": "Which operations does the client call first?"
+    },
+    {
+      "phase": "api_data",
+      "level": 2,
+      "text": "What does one core record hold, and what identifies it?"
+    },
+    {
+      "phase": "api_data",
+      "level": 3,
+      "text": "Which failure between the client and the store changes the contract?"
+    },
+    {
+      "phase": "high_level",
+      "level": 1,
+      "text": "Which component owns the critical path?"
+    },
+    {
+      "phase": "high_level",
+      "level": 2,
+      "text": "What happens to a request when the busiest part is unavailable?"
+    },
+    {
+      "phase": "high_level",
+      "level": 3,
+      "text": "Where does the design amplify load, and what bounds it?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 1,
+      "text": "Walk through one request end to end."
+    },
+    {
+      "phase": "deep_dive",
+      "level": 2,
+      "text": "What happens on retry, and how does the receiver cope?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 3,
+      "text": "Which consistency guarantee are you relying on, and where does it break?"
+    }
+  ]
+}

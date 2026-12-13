@@ -1,0 +1,217 @@
+{
+  "id": "seat-reservation",
+  "version": 1,
+  "title": "Seat reservation",
+  "prompt": "Design a service that lets many buyers hold and then purchase seats for a popular event without ever selling the same seat twice.",
+  "levels": [
+    "senior",
+    "staff"
+  ],
+  "constraints": [
+    {
+      "id": "seats",
+      "topic": "scale",
+      "text": "An event has 100,000 seats."
+    },
+    {
+      "id": "buyers",
+      "topic": "scale",
+      "text": "500,000 buyers are active in the first minute."
+    },
+    {
+      "id": "hold",
+      "topic": "semantics",
+      "text": "A selected seat is held for 10 minutes before payment."
+    },
+    {
+      "id": "throughput",
+      "topic": "scale",
+      "text": "The system must sustain 2,000 seat reservations per second."
+    },
+    {
+      "id": "no-double-sale",
+      "topic": "correctness",
+      "text": "A seat can be sold to at most one buyer."
+    },
+    {
+      "id": "release",
+      "topic": "correctness",
+      "text": "An expired or abandoned hold returns the seat to sale within 1 second."
+    },
+    {
+      "id": "payment",
+      "topic": "failure",
+      "text": "Payment can take 30 seconds and may time out after the money moved."
+    },
+    {
+      "id": "fairness",
+      "topic": "isolation",
+      "text": "One buyer scripting requests must not take every seat."
+    },
+    {
+      "id": "queue",
+      "topic": "semantics",
+      "text": "Buyers may be placed in a waiting room before they can select seats."
+    },
+    {
+      "id": "regions",
+      "topic": "availability",
+      "text": "The service runs in 2 regions and an event belongs to one.",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "ambiguities": [
+    {
+      "id": "scope",
+      "text": "Whether a failed payment releases the seat immediately or after a short grace period is deliberately unspecified. If asked, say it is the candidate's call and ask them to state the risk."
+    }
+  ],
+  "probes": [
+    {
+      "id": "last-seat",
+      "phase": "deep_dive",
+      "topic": "correctness",
+      "scenario": "Two buyers try to hold the last seat in the same millisecond. What decides the winner?"
+    },
+    {
+      "id": "hold-expiry",
+      "phase": "deep_dive",
+      "topic": "correctness",
+      "scenario": "A hold expires while the buyer's payment is still processing. What happens to the seat and the money?"
+    },
+    {
+      "id": "bot",
+      "phase": "high_level",
+      "topic": "abuse",
+      "scenario": "One buyer sends 100,000 hold requests per second. What protects the inventory?"
+    },
+    {
+      "id": "payment-timeout",
+      "phase": "deep_dive",
+      "topic": "failure",
+      "scenario": "The payment provider times out after charging the buyer. How do you reconcile the seat?"
+    },
+    {
+      "id": "waiting-room",
+      "phase": "high_level",
+      "topic": "overload",
+      "scenario": "500,000 buyers arrive at once. What do they see, and how fast does the line move?"
+    },
+    {
+      "id": "refund",
+      "phase": "wrap_up",
+      "topic": "operations",
+      "scenario": "A buyer cancels after purchase. How does the seat return to sale?"
+    },
+    {
+      "id": "migration",
+      "phase": "deep_dive",
+      "topic": "evolution",
+      "scenario": "You must move inventory to a new store during a live sale. How do you avoid a double sale?",
+      "levels": [
+        "staff"
+      ]
+    },
+    {
+      "id": "region-loss",
+      "phase": "deep_dive",
+      "topic": "availability",
+      "scenario": "One of the 2 regions is lost mid-sale. What happens to holds and payments in it?",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "leakPhrases": [
+    "optimistic concurrency",
+    "compare-and-swap",
+    "distributed lock",
+    "lease",
+    "two-phase commit",
+    "waiting room",
+    "token bucket",
+    "idempotency key",
+    "event sourcing",
+    "quorum"
+  ],
+  "authorNotes": "Original synthetic scenario; all numbers are invented. Accept any design that makes the seat decision atomic.",
+  "hints": [
+    {
+      "phase": "requirements",
+      "level": 1,
+      "text": "Which requirement decides the shape of this design?"
+    },
+    {
+      "phase": "requirements",
+      "level": 2,
+      "text": "Who uses it, at what scale, and what must never fail?"
+    },
+    {
+      "phase": "requirements",
+      "level": 3,
+      "text": "Which requirements conflict, and which one would you trade away?"
+    },
+    {
+      "phase": "estimation",
+      "level": 1,
+      "text": "Which quantity would you estimate first?"
+    },
+    {
+      "phase": "estimation",
+      "level": 2,
+      "text": "What peak-to-average ratio would you assume, and why?"
+    },
+    {
+      "phase": "estimation",
+      "level": 3,
+      "text": "Which estimate would change your design if it were ten times larger?"
+    },
+    {
+      "phase": "api_data",
+      "level": 1,
+      "text": "Which operations does the client call first?"
+    },
+    {
+      "phase": "api_data",
+      "level": 2,
+      "text": "What does one core record hold, and what identifies it?"
+    },
+    {
+      "phase": "api_data",
+      "level": 3,
+      "text": "Which failure between the client and the store changes the contract?"
+    },
+    {
+      "phase": "high_level",
+      "level": 1,
+      "text": "Which component owns the critical path?"
+    },
+    {
+      "phase": "high_level",
+      "level": 2,
+      "text": "What happens to a request when the busiest part is unavailable?"
+    },
+    {
+      "phase": "high_level",
+      "level": 3,
+      "text": "Where does the design amplify load, and what bounds it?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 1,
+      "text": "Walk through one request end to end."
+    },
+    {
+      "phase": "deep_dive",
+      "level": 2,
+      "text": "What happens on retry, and how does the receiver cope?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 3,
+      "text": "Which consistency guarantee are you relying on, and where does it break?"
+    }
+  ]
+}

@@ -1,0 +1,217 @@
+{
+  "id": "search-autocomplete",
+  "version": 1,
+  "title": "Search autocomplete",
+  "prompt": "Design autocomplete for a search box: as a user types, show likely completions within a tight latency budget.",
+  "levels": [
+    "senior",
+    "staff"
+  ],
+  "constraints": [
+    {
+      "id": "queries",
+      "topic": "scale",
+      "text": "The search box serves 2,000,000 queries per minute."
+    },
+    {
+      "id": "latency",
+      "topic": "latency",
+      "text": "p99 time from keystroke to suggestions is at most 100 milliseconds."
+    },
+    {
+      "id": "terms",
+      "topic": "scale",
+      "text": "The dictionary holds 10,000,000 terms."
+    },
+    {
+      "id": "suggestions",
+      "topic": "semantics",
+      "text": "Each keystroke returns at most 5 suggestions."
+    },
+    {
+      "id": "freshness",
+      "topic": "operations",
+      "text": "A trending term must appear within 5 minutes."
+    },
+    {
+      "id": "personalization",
+      "topic": "semantics",
+      "text": "Suggestions can depend on the user's language and recent searches."
+    },
+    {
+      "id": "typos",
+      "topic": "correctness",
+      "text": "A one-letter typo should still return useful suggestions."
+    },
+    {
+      "id": "filtering",
+      "topic": "security",
+      "text": "Suggestions must never include terms marked unsafe."
+    },
+    {
+      "id": "availability",
+      "topic": "availability",
+      "text": "Autocomplete must keep working when the main search cluster is down."
+    },
+    {
+      "id": "regions",
+      "topic": "availability",
+      "text": "The service runs in 3 regions and users may travel.",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "ambiguities": [
+    {
+      "id": "scope",
+      "text": "Whether suggestions are personalized per user or only per language is deliberately unspecified. If asked, say it is the candidate's call and ask them to state the cache impact."
+    }
+  ],
+  "probes": [
+    {
+      "id": "trending",
+      "phase": "deep_dive",
+      "topic": "operations",
+      "scenario": "A new term arrives 5 minutes before a celebrity event. How does it reach every region?"
+    },
+    {
+      "id": "hot-prefix",
+      "phase": "high_level",
+      "topic": "overload",
+      "scenario": "One prefix receives 500,000 requests per second after a news event. What protects the backend?"
+    },
+    {
+      "id": "typo",
+      "phase": "deep_dive",
+      "topic": "correctness",
+      "scenario": "A user types a term with one wrong letter. How do you still suggest the intended term?"
+    },
+    {
+      "id": "unsafe",
+      "phase": "deep_dive",
+      "topic": "security",
+      "scenario": "A term is marked unsafe after it was indexed. How do you remove it from every cache?"
+    },
+    {
+      "id": "language",
+      "phase": "deep_dive",
+      "topic": "semantics",
+      "scenario": "A user switches language mid-session. What changes in the suggestion path?"
+    },
+    {
+      "id": "offline",
+      "phase": "wrap_up",
+      "topic": "failure",
+      "scenario": "The main search cluster is down. What still works, and what does the user see?"
+    },
+    {
+      "id": "migration",
+      "phase": "deep_dive",
+      "topic": "evolution",
+      "scenario": "You must rebuild the index with a new ranking function without a visible outage. How?",
+      "levels": [
+        "staff"
+      ]
+    },
+    {
+      "id": "region-loss",
+      "phase": "deep_dive",
+      "topic": "availability",
+      "scenario": "One of the 3 regions is lost at peak. What happens to latency elsewhere?",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "leakPhrases": [
+    "trie",
+    "inverted index",
+    "edge n-gram",
+    "consistent hashing",
+    "local cache",
+    "bloom filter",
+    "read replica",
+    "circuit breaker",
+    "A/B test",
+    "shuffle sharding"
+  ],
+  "authorNotes": "Original synthetic scenario; all numbers are invented. Accept any design that degrades gracefully on a cold cache.",
+  "hints": [
+    {
+      "phase": "requirements",
+      "level": 1,
+      "text": "Which requirement decides the shape of this design?"
+    },
+    {
+      "phase": "requirements",
+      "level": 2,
+      "text": "Who uses it, at what scale, and what must never fail?"
+    },
+    {
+      "phase": "requirements",
+      "level": 3,
+      "text": "Which requirements conflict, and which one would you trade away?"
+    },
+    {
+      "phase": "estimation",
+      "level": 1,
+      "text": "Which quantity would you estimate first?"
+    },
+    {
+      "phase": "estimation",
+      "level": 2,
+      "text": "What peak-to-average ratio would you assume, and why?"
+    },
+    {
+      "phase": "estimation",
+      "level": 3,
+      "text": "Which estimate would change your design if it were ten times larger?"
+    },
+    {
+      "phase": "api_data",
+      "level": 1,
+      "text": "Which operations does the client call first?"
+    },
+    {
+      "phase": "api_data",
+      "level": 2,
+      "text": "What does one core record hold, and what identifies it?"
+    },
+    {
+      "phase": "api_data",
+      "level": 3,
+      "text": "Which failure between the client and the store changes the contract?"
+    },
+    {
+      "phase": "high_level",
+      "level": 1,
+      "text": "Which component owns the critical path?"
+    },
+    {
+      "phase": "high_level",
+      "level": 2,
+      "text": "What happens to a request when the busiest part is unavailable?"
+    },
+    {
+      "phase": "high_level",
+      "level": 3,
+      "text": "Where does the design amplify load, and what bounds it?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 1,
+      "text": "Walk through one request end to end."
+    },
+    {
+      "phase": "deep_dive",
+      "level": 2,
+      "text": "What happens on retry, and how does the receiver cope?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 3,
+      "text": "Which consistency guarantee are you relying on, and where does it break?"
+    }
+  ]
+}

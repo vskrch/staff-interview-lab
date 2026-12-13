@@ -1,0 +1,222 @@
+{
+  "id": "notification-fanout",
+  "version": 1,
+  "title": "Notification fan-out",
+  "prompt": "Design a service that turns one platform event into email, SMS and push notifications for the right recipients, across many tenant applications.",
+  "levels": [
+    "senior",
+    "staff"
+  ],
+  "constraints": [
+    {
+      "id": "tenants",
+      "topic": "scale",
+      "text": "There are 30,000 tenant applications."
+    },
+    {
+      "id": "volume",
+      "topic": "scale",
+      "text": "The platform sends 20,000,000 notifications per day."
+    },
+    {
+      "id": "channels",
+      "topic": "scope",
+      "text": "Notifications go to email, SMS and mobile push."
+    },
+    {
+      "id": "latency",
+      "topic": "latency",
+      "text": "p95 time from event to first provider call is at most 30 seconds."
+    },
+    {
+      "id": "retries",
+      "topic": "reliability",
+      "text": "A failed provider call is retried up to 5 times."
+    },
+    {
+      "id": "opt-out",
+      "topic": "correctness",
+      "text": "A recipient who opts out must receive nothing on that channel from the next event onward."
+    },
+    {
+      "id": "dedupe",
+      "topic": "correctness",
+      "text": "The same event must not produce two notifications to the same recipient on the same channel."
+    },
+    {
+      "id": "providers",
+      "topic": "failures",
+      "text": "Each channel has one primary provider and one backup provider."
+    },
+    {
+      "id": "ordering",
+      "topic": "semantics",
+      "text": "Notifications to one recipient do not need a global order."
+    },
+    {
+      "id": "quiet-hours",
+      "topic": "semantics",
+      "text": "Tenants can suppress non-urgent notifications during local quiet hours."
+    },
+    {
+      "id": "regions",
+      "topic": "availability",
+      "text": "Delivery runs in 4 regions, and recipients may travel between them.",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "ambiguities": [
+    {
+      "id": "scope",
+      "text": "Whether a provider failure should fail over immediately or after a delay is deliberately unspecified. If asked, say it is the candidate's call and ask them to state the trade-off."
+    }
+  ],
+  "probes": [
+    {
+      "id": "provider-down",
+      "phase": "high_level",
+      "topic": "failure",
+      "scenario": "The email provider is down for 2 hours. What happens to the queue and to other channels?"
+    },
+    {
+      "id": "opt-out-race",
+      "phase": "deep_dive",
+      "topic": "correctness",
+      "scenario": "A recipient opts out while 5 notifications are already queued. What do they receive?"
+    },
+    {
+      "id": "duplicate-event",
+      "phase": "deep_dive",
+      "topic": "correctness",
+      "scenario": "The source event is delivered twice by the platform. What stops a second notification?"
+    },
+    {
+      "id": "quiet-hours",
+      "phase": "deep_dive",
+      "topic": "semantics",
+      "scenario": "A notification is created at 22:00 for a recipient in a quiet-hours window. When does it send, and what if the window ends in another timezone?"
+    },
+    {
+      "id": "big-tenant",
+      "phase": "high_level",
+      "topic": "isolation",
+      "scenario": "One tenant sends 5,000,000 notifications in an hour. What do other tenants experience?"
+    },
+    {
+      "id": "audit",
+      "phase": "wrap_up",
+      "topic": "operations",
+      "scenario": "A tenant says a notification never arrived. How do you trace it?"
+    },
+    {
+      "id": "migration",
+      "phase": "deep_dive",
+      "topic": "evolution",
+      "scenario": "You must move notification state to a new store without resending old notifications. How?",
+      "levels": [
+        "staff"
+      ]
+    },
+    {
+      "id": "region-loss",
+      "phase": "deep_dive",
+      "topic": "availability",
+      "scenario": "One of the 4 regions is lost with queued notifications. How are they recovered?",
+      "levels": [
+        "staff"
+      ]
+    }
+  ],
+  "leakPhrases": [
+    "fan-out on write",
+    "fan-out on read",
+    "idempotency key",
+    "dead letter queue",
+    "exponential backoff",
+    "circuit breaker",
+    "priority queue",
+    "transactional outbox",
+    "consistent hashing",
+    "shuffle sharding"
+  ],
+  "authorNotes": "Original synthetic scenario; all numbers are invented. Accept any design that respects opt-outs and dedupes per event.",
+  "hints": [
+    {
+      "phase": "requirements",
+      "level": 1,
+      "text": "Which requirement decides the shape of this design?"
+    },
+    {
+      "phase": "requirements",
+      "level": 2,
+      "text": "Who uses it, at what scale, and what must never fail?"
+    },
+    {
+      "phase": "requirements",
+      "level": 3,
+      "text": "Which requirements conflict, and which one would you trade away?"
+    },
+    {
+      "phase": "estimation",
+      "level": 1,
+      "text": "Which quantity would you estimate first?"
+    },
+    {
+      "phase": "estimation",
+      "level": 2,
+      "text": "What peak-to-average ratio would you assume, and why?"
+    },
+    {
+      "phase": "estimation",
+      "level": 3,
+      "text": "Which estimate would change your design if it were ten times larger?"
+    },
+    {
+      "phase": "api_data",
+      "level": 1,
+      "text": "Which operations does the client call first?"
+    },
+    {
+      "phase": "api_data",
+      "level": 2,
+      "text": "What does one core record hold, and what identifies it?"
+    },
+    {
+      "phase": "api_data",
+      "level": 3,
+      "text": "Which failure between the client and the store changes the contract?"
+    },
+    {
+      "phase": "high_level",
+      "level": 1,
+      "text": "Which component owns the critical path?"
+    },
+    {
+      "phase": "high_level",
+      "level": 2,
+      "text": "What happens to a request when the busiest part is unavailable?"
+    },
+    {
+      "phase": "high_level",
+      "level": 3,
+      "text": "Where does the design amplify load, and what bounds it?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 1,
+      "text": "Walk through one request end to end."
+    },
+    {
+      "phase": "deep_dive",
+      "level": 2,
+      "text": "What happens on retry, and how does the receiver cope?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 3,
+      "text": "Which consistency guarantee are you relying on, and where does it break?"
+    }
+  ]
+}
