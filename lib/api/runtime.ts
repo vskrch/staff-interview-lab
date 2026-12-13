@@ -1,0 +1,71 @@
+/** The process-wide ledger store, content bundle and turn engine for API routes. */
+import { loadEnv } from "@/lib/env";
+import { loadContent, type ContentBundle } from "@/lib/interview/content";
+import { createEngine, type Engine } from "@/lib/interview/engine";
+import { LedgerStore } from "@/lib/interview/store";
+import {
+  createTextModel,
+  DEFAULT_DECISION_MODEL,
+  DEFAULT_EVALUATOR_MODEL,
+} from "@/lib/providers/text";
+import { createHeuristicBrain } from "@/lib/providers/mock-brain";
+
+export interface Runtime {
+  content: ContentBundle;
+  store: LedgerStore;
+  engine: Engine;
+  decisionModel: string;
+  evaluatorModel: string;
+  providerMode: "live" | "mock";
+}
+
+let runtime: Runtime | null = null;
+
+export function getRuntime(): Runtime {
+  if (runtime) return runtime;
+  const content = loadContent();
+  const env = loadEnv();
+  const store = new LedgerStore({
+    leaseS: content.policy.leaseS,
+    recoveryPauseS: content.policy.recoveryPauseS,
+  });
+  const decisionModel = env.DECISION_MODEL ?? DEFAULT_DECISION_MODEL;
+  const evaluatorModel = env.EVALUATOR_MODEL ?? DEFAULT_EVALUATOR_MODEL;
+  const brain =
+    env.PROVIDER_MODE === "mock"
+      ? createHeuristicBrain()
+      : createTextModel({
+          provider: "openai",
+          model: decisionModel,
+          role: "decision",
+          apiKey: env.OPENAI_API_KEY,
+        });
+  const engine = createEngine({
+    content,
+    store,
+    brain,
+    budget: {
+      sessionBudgetUsd: env.SESSION_BUDGET_USD,
+      reserveUsd: content.pricing.evaluatorReserveUsd,
+    },
+  });
+  runtime = {
+    content,
+    store,
+    engine,
+    decisionModel,
+    evaluatorModel,
+    providerMode: env.PROVIDER_MODE,
+  };
+  return runtime;
+}
+
+/** Test hook: drops the cached runtime between tests. */
+export function resetRuntime(): void {
+  runtime = null;
+}
+
+/** Test hook: installs a runtime built against a temp ledger directory. */
+export function setRuntimeForTests(next: Runtime | null): void {
+  runtime = next;
+}

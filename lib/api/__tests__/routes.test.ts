@@ -1,0 +1,580 @@
+/** @jest-environment node */
+import { mkdtempSync, existsSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { loadContent } from "@/lib/interview/content";
+import { createEngine } from "@/lib/interview/engine";
+import { FakeClock, LedgerStore } from "@/lib/interview/store";
+import { createHeuristicBrain } from "@/lib/providers/mock-brain";
+import { setRuntimeForTests, type Runtime } from "@/lib/api/runtime";
+import {
+  POST as createSession,
+  GET as listSessions,
+} from "@/app/api/sessions/route";
+import {
+  GET as getSession,
+  DELETE as deleteSession,
+} from "@/app/api/sessions/[id]/route";
+import { POST as appendEvent } from "@/app/api/sessions/[id]/events/route";
+import { POST as turn } from "@/app/api/sessions/[id]/turn/route";
+
+const content = loadContent();
+const CLIENT = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const OTHER = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+
+interface Harness {
+  dir: string;
+  clock: FakeClock;
+  store: LedgerStore;
+  runtime: Runtime;
+  cleanup: () => void;
+}
+
+function install(): Harness {
+  const dir = mkdtempSync(join(tmpdir(), "api-test-"));
+  const clock = new FakeClock("2026-12-12T09:00:00.000Z");
+  const store = new LedgerStore({ dir, clock, leaseS: 10, recoveryPauseS: 30 });
+  const brain = createHeuristicBrain();
+  const engine = createEngine({
+    content,
+    store,
+    brain,
+    now: () => clock.now(),
+  });
+  const runtime: Runtime = {
+    content,
+    store,
+    engine,
+    decisionModel: "mock",
+    evaluatorModel: "mock",
+    providerMode: "mock",
+  };
+  setRuntimeForTests(runtime);
+  return {
+    dir,
+    clock,
+    store,
+    runtime,
+    cleanup: () => {
+      setRuntimeForTests(null);
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+function jsonRequest(url: string, method: string, body?: unknown): Request {
+  return new Request(url, {
+    method,
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+async function create(): Promise<{
+  sessionId: string;
+  body: { sessionId: string; publicCard: { id: string } };
+}> {
+  const response = await createSession(
+    jsonRequest("http://127.0.0.1:3000/api/sessions", "POST", {
+      cardId: "webhook-delivery",
+      level: "senior",
+      durationMin: 45,
+      input: "text",
+      clientId: CLIENT,
+    }),
+  );
+  const body = (await response.json()) as {
+    sessionId: string;
+    publicCard: { id: string };
+  };
+  return { sessionId: body.sessionId, body };
+}
+
+function params(id: string): { params: Promise<{ id: string }> } {
+  return { params: Promise.resolve({ id }) };
+}
+
+describe("POST /api/sessions", () => {
+  it("creates a session and returns the public card only", async () => {
+    const h = install();
+    try {
+      const response = await createSession(
+        jsonRequest("http://127.0.0.1:3000/api/sessions", "POST", {
+          cardId: "webhook-delivery",
+          level: "staff",
+          durationMin: 30,
+          input: "text",
+          clientId: CLIENT,
+        }),
+      );
+      expect(response.status).toBe(201);
+      const body = await response.json();
+      expect(body.sessionId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(Object.keys(body.publicCard).sort()).toEqual([
+        "id",
+        "levels",
+        "prompt",
+        "title",
+      ]);
+      const events = h.store.events(body.sessionId);
+      expect(events.map((e) => e.type)).toEqual([
+        "session_started",
+        "interviewer_turn",
+      ]);
+      expect(events[0]!.payload).toMatchObject({
+        level: "staff",
+        durationMin: 30,
+        cardId: "webhook-delivery",
+      });
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("rejects a path-like cardId with 400 before touching the filesystem", async () => {
+    const h = install();
+    try {
+      const response = await createSession(
+        jsonRequest("http://127.0.0.1:3000/api/sessions", "POST", {
+          cardId: "../policy",
+          level: "senior",
+          durationMin: 45,
+          input: "text",
+        }),
+      );
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe("invalid_request");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("rejects a duration outside the allowed set", async () => {
+    const h = install();
+    try {
+      const response = await createSession(
+        jsonRequest("http://127.0.0.1:3000/api/sessions", "POST", {
+          cardId: "webhook-delivery",
+          level: "senior",
+          durationMin: 12,
+          input: "text",
+        }),
+      );
+      expect(response.status).toBe(400);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("requires a focus in drill mode and forbids one otherwise", async () => {
+    const h = install();
+    try {
+      const missing = await createSession(
+        jsonRequest("http://127.0.0.1:3000/api/sessions", "POST", {
+          cardId: "webhook-delivery",
+          level: "staff",
+          mode: "drill",
+          durationMin: 10,
+          input: "text",
+        }),
+      );
+      expect(missing.status).toBe(400);
+      const extra = await createSession(
+        jsonRequest("http://127.0.0.1:3000/api/sessions", "POST", {
+          cardId: "webhook-delivery",
+          level: "staff",
+          mode: "interview",
+          durationMin: 45,
+          focus: "sizing",
+          input: "text",
+        }),
+      );
+      expect(extra.status).toBe(400);
+      const ok = await createSession(
+        jsonRequest("http://127.0.0.1:3000/api/sessions", "POST", {
+          cardId: "webhook-delivery",
+          level: "staff",
+          mode: "drill",
+          focus: "sizing",
+          durationMin: 10,
+          input: "text",
+        }),
+      );
+      expect(ok.status).toBe(201);
+      expect((await ok.json()).publicCard.id).toBe("webhook-delivery");
+    } finally {
+      h.cleanup();
+    }
+  });
+});
+
+describe("GET /api/sessions", () => {
+  it("lists sessions with the card title and public fields", async () => {
+    const h = install();
+    try {
+      await create();
+      const response = listSessions();
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body.sessions).toHaveLength(1);
+      expect(body.sessions[0]).toMatchObject({
+        cardTitle: content.cardsById.get("webhook-delivery")!.title,
+        level: "senior",
+        status: "active",
+        overall: null,
+      });
+    } finally {
+      h.cleanup();
+    }
+  });
+});
+
+describe("GET /api/sessions/:id", () => {
+  it("requires clientId", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      const response = await getSession(
+        new Request(`http://127.0.0.1:3000/api/sessions/${sessionId}`),
+        params(sessionId),
+      );
+      expect(response.status).toBe(400);
+      expect((await response.json()).message).toContain("clientId");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("returns the state and events, with no hidden card fields", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      const response = await getSession(
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}?clientId=${CLIENT}`,
+        ),
+        params(sessionId),
+      );
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body.state.status).toBe("active");
+      expect(body.events).toHaveLength(2);
+      const text = JSON.stringify(body);
+      expect(text).not.toContain("leakPhrases");
+      expect(text).not.toContain("authorNotes");
+      expect(text).not.toContain("constraints");
+      expect(text).not.toContain("probes");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("returns 404 for an unknown UUID session", async () => {
+    const h = install();
+    try {
+      const id = "99999999-9999-4999-8999-999999999999";
+      const response = await getSession(
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${id}?clientId=${CLIENT}`,
+        ),
+        params(id),
+      );
+      expect(response.status).toBe(404);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("returns 400 for a non-UUID id", async () => {
+    const h = install();
+    try {
+      const response = await getSession(
+        new Request(
+          "http://127.0.0.1:3000/api/sessions/nope?clientId=" + CLIENT,
+        ),
+        params("nope"),
+      );
+      expect(response.status).toBe(400);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("returns 409 session_open_elsewhere while another client holds the lease", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      await getSession(
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}?clientId=${CLIENT}`,
+        ),
+        params(sessionId),
+      );
+      const blocked = await getSession(
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}?clientId=${OTHER}`,
+        ),
+        params(sessionId),
+      );
+      expect(blocked.status).toBe(409);
+      expect((await blocked.json()).error).toBe("session_open_elsewhere");
+      h.clock.advance(11_000);
+      const takeover = await getSession(
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}?clientId=${OTHER}`,
+        ),
+        params(sessionId),
+      );
+      expect(takeover.status).toBe(200);
+    } finally {
+      h.cleanup();
+    }
+  });
+});
+
+describe("POST /api/sessions/:id/events", () => {
+  it("appends a client event and returns it", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      const version = h.store.state(sessionId).version;
+      const eventId = "33333333-3333-4333-8333-333333333333";
+      const response = await appendEvent(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/events`,
+          "POST",
+          {
+            clientId: CLIENT,
+            eventId,
+            expectedVersion: version,
+            type: "candidate_turn",
+            payload: {
+              text: "I would start with the API contract.",
+              source: "text",
+              startedAt: "2026-12-12T09:00:10.000Z",
+              endedAt: "2026-12-12T09:00:10.000Z",
+            },
+          },
+        ),
+        params(sessionId),
+      );
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body.event.eventId).toBe(eventId);
+      expect(h.store.events(sessionId)).toHaveLength(3);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("is idempotent for a duplicate eventId and writes one line", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      const eventId = "44444444-4444-4444-8444-444444444444";
+      const request = () =>
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/events`,
+          "POST",
+          {
+            clientId: CLIENT,
+            eventId,
+            expectedVersion: 2,
+            type: "provider_event",
+            payload: { kind: "reconnect", detail: {} },
+          },
+        );
+      const first = await appendEvent(request(), params(sessionId));
+      const second = await appendEvent(request(), params(sessionId));
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      expect(
+        h.store.events(sessionId).filter((e) => e.eventId === eventId),
+      ).toHaveLength(1);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("rejects a stale expectedVersion with 409 and the current version", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      const response = await appendEvent(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/events`,
+          "POST",
+          {
+            clientId: CLIENT,
+            eventId: "55555555-5555-4555-8555-555555555555",
+            expectedVersion: 1,
+            type: "provider_event",
+            payload: { kind: "reconnect", detail: {} },
+          },
+        ),
+        params(sessionId),
+      );
+      expect(response.status).toBe(409);
+      const body = await response.json();
+      expect(body.error).toBe("version_conflict");
+      expect(body.currentVersion).toBe(2);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("rejects a server-only event type", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      for (const type of ["interviewer_turn", "assessment_created"]) {
+        const response = await appendEvent(
+          jsonRequest(
+            `http://127.0.0.1:3000/api/sessions/${sessionId}/events`,
+            "POST",
+            {
+              clientId: CLIENT,
+              eventId: "66666666-6666-4666-8666-666666666666",
+              expectedVersion: 2,
+              type,
+              payload: {},
+            },
+          ),
+          params(sessionId),
+        );
+        expect(response.status).toBe(400);
+      }
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("rejects a client ended with a server-only reason", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      const response = await appendEvent(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/events`,
+          "POST",
+          {
+            clientId: CLIENT,
+            eventId: "77777777-7777-4777-8777-777777777777",
+            expectedVersion: 2,
+            type: "ended",
+            payload: { reason: "time" },
+          },
+        ),
+        params(sessionId),
+      );
+      expect(response.status).toBe(400);
+    } finally {
+      h.cleanup();
+    }
+  });
+});
+
+describe("POST /api/sessions/:id/turn", () => {
+  it("runs the gate and returns the interviewer turn", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      await appendEvent(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/events`,
+          "POST",
+          {
+            clientId: CLIENT,
+            eventId: "88888888-8888-4888-8888-888888888888",
+            expectedVersion: 2,
+            type: "candidate_turn",
+            payload: {
+              text: "I would start with the outbox table.",
+              source: "text",
+              startedAt: "2026-12-12T09:00:10.000Z",
+              endedAt: "2026-12-12T09:00:10.000Z",
+            },
+          },
+        ),
+        params(sessionId),
+      );
+      h.clock.advance(3000);
+      const response = await turn(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/turn`,
+          "POST",
+          {
+            clientId: CLIENT,
+          },
+        ),
+        params(sessionId),
+      );
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body.gate).toBe("turn");
+      expect(body.interviewerTurn.type).toBe("interviewer_turn");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("rejects a non-boolean flag and a missing clientId", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      const badFlag = await turn(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/turn`,
+          "POST",
+          {
+            clientId: CLIENT,
+            candidateSpeaking: "yes",
+          },
+        ),
+        params(sessionId),
+      );
+      expect(badFlag.status).toBe(400);
+      const noClient = await turn(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/turn`,
+          "POST",
+          {},
+        ),
+        params(sessionId),
+      );
+      expect(noClient.status).toBe(400);
+    } finally {
+      h.cleanup();
+    }
+  });
+});
+
+describe("DELETE /api/sessions/:id", () => {
+  it("deletes the file and returns 204, then 404", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      const file = join(h.dir, `${sessionId}.jsonl`);
+      expect(existsSync(file)).toBe(true);
+      const response = await deleteSession(
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}?clientId=${CLIENT}`,
+          { method: "DELETE" },
+        ),
+        params(sessionId),
+      );
+      expect(response.status).toBe(204);
+      expect(existsSync(file)).toBe(false);
+      const again = await deleteSession(
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}?clientId=${CLIENT}`,
+          { method: "DELETE" },
+        ),
+        params(sessionId),
+      );
+      expect(again.status).toBe(404);
+    } finally {
+      h.cleanup();
+    }
+  });
+});
