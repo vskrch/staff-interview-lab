@@ -1,8 +1,8 @@
 # Release report
 
-Staff Interview Lab, P0 release. Generated evidence lives beside each item; the
-capability matrix below is written by `npm run release:capabilities` from
-[`lib/providers/capabilities.ts`](../lib/providers/capabilities.ts).
+Staff Interview Lab, P0 and P1 release. Generated evidence lives beside each
+item; the capability matrix below is written by `npm run release:capabilities`
+from [`lib/providers/capabilities.ts`](../lib/providers/capabilities.ts).
 
 ## Definition of Done (P0)
 
@@ -15,6 +15,17 @@ capability matrix below is written by `npm run release:capabilities` from
 | 5. All 15+ scripted cases pass on mocks | Verified | `npx jest tests/sessions --ci`: 15 passed, 16 snapshots |
 | 6. Client-bundle secret scan clean; security tests green | Verified | verify's bundle scan and `lib/__tests__/middleware.test.ts` |
 | 7. This report marks every Accept item verified or pending with its gate | Verified | This file and PROGRESS.md |
+
+## Definition of Done (P1)
+
+| Item | Status | Evidence |
+|---|---|---|
+| 1. The P0 Definition of Done still holds | Verified | `npm run verify` is green with every P0 e2e; no validator, budget, security or evidence rule was relaxed in T16–T20 |
+| 2. T16–T20 done, or waiting only on a human gate | Verified | PROGRESS.md: T16–T20 done. H1/H2/H5 open, H3 non-blocking, H4 kit ready |
+| 3. Playwright on mocks covers guided (4 hints), a 10-minute sizing drill and replay from an evidence link | Verified | `guided hints escalate…`, `a 10-minute sizing drill…` and `the P0 journey` (replay) e2e in Chromium |
+| 4. All 12 cards pass the card and hint rules | Verified | `node scripts/lint-cards.mjs` -> `lint-cards: 12 cards clean`; the route test starts every card |
+| 5. At least 19 scripted cases pass on mocks | Verified | `npx jest tests/sessions --ci`: 19 passed |
+| 6. This report and the README cover the P1 features | Verified | This section, the P1 table above and the README's P1 features |
 
 ## Capability matrix
 
@@ -32,11 +43,14 @@ capability matrix below is written by `npm run release:capabilities` from
 
 ## Verification
 
-- `npm run verify`: green in 74.5 s on the main tree and 76.2 s on a fresh clone (T15; limit 10 minutes).
-- Jest: 533 tests, 37 suites, 16 snapshots.
-- Playwright: 10 tests: 8 Chromium (mocks) plus the text flow on Firefox and WebKit.
-- Coverage: all files 95.24% lines / 87.08% branches; `lib/interview` 96.27/90.19 (threshold 95/90); `lib/providers` 91.69/72.41.
-- Scripted cases: 15, all passing.
+- `npm run verify`: green in 86.5 s on the main tree (limit 10 minutes); the
+  P0 fresh-clone run was green in 76.2 s.
+- Jest: 564 tests, 41 suites, 20 snapshots.
+- Playwright: 14 tests: 10 Chromium (mocks), 2 Firefox and 2 WebKit, covering
+  the P0 text flow and the P1 guided/replay/drill text flow.
+- Coverage: all files 95.37% lines / 87.60% branches; `lib/interview` 96.48/90.71
+  (threshold 95/90); `lib/providers` 91.56/72.63.
+- Scripted cases: 19, all passing.
 - Python oracle: 5 tests.
 
 ## Security headers
@@ -67,7 +81,6 @@ Every open item from [TECH_DEBT.md](TECH_DEBT.md) with its trigger:
 | TD-6 | Suppression reasons | Enforced every verify run |
 | TD-7 | Hand-maintained prices | 90-day stale warning |
 | TD-8 | Silent transcription billing | Paid smoke reports billed minutes |
-| TD-9 | `@openai/agents` packages | Removed at T1; closed at T8 |
 | TD-10 | Pinned minor patches | Taken where tests allow; Excalidraw 0.18.1 |
 | TD-11 | Python oracle duplication | More than 3 policy changes after P0 |
 | TD-12 | Decision waits for final transcript | H1 p95 above 2.5 s |
@@ -76,10 +89,21 @@ Every open item from [TECH_DEBT.md](TECH_DEBT.md) with its trigger:
 | TD-15 | Full scene per revision | A ledger over 5 MB |
 | TD-16 | Next 15.4 one major behind | 15.x out of support or unpatched advisory |
 | TD-17 | Zustand 4.5.7 | With TD-16 |
-| TD-18 | Uncalibrated rubric | Gate H4 |
+| TD-18 | Uncalibrated rubric | After P1, through gate H4 |
 | TD-19 | JSONL has no cross-session queries | Search needed or 1,000 sessions |
 | TD-20 | Not multi-user | Decision to host |
 | TD-21 | Excalidraw Firebase public key | Excalidraw upgrade |
+
+## Held for a trigger (SPEC §16.5)
+
+Not built; each waits for its trigger and a human's approval.
+
+| Option | Trigger |
+|---|---|
+| Gemini Live ears, or a Gemini text model | An OpenAI role has no supported model, or H1 fails on OpenAI ears |
+| Whiteboard images for image-capable models | H1 or H3 finds the graph misses layout or annotations that matter |
+| LiveKit or Pipecat | Direct WebRTC fails voice acceptance after documented attempts |
+| Raw audio recording | A human asks for it (opt-in, local, deleted with the session) |
 
 ## Models and dates
 

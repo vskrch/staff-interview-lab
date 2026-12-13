@@ -15,6 +15,7 @@
     "e2e": "playwright test",
     "smoke:voice": "node scripts/smoke-voice.mjs",
     "bench": "node scripts/bench.mjs",
+    "calibration": "node scripts/calibration.mjs",
     "release:capabilities": "node scripts/capabilities.mjs",
     "postinstall": "node scripts/copy-excalidraw-assets.mjs"
   },

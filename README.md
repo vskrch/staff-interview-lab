@@ -2,8 +2,8 @@
 
 A local, single-user mock interview app for system design. An AI interviewer talks with you by voice or text while you draw on a whiteboard, and every debrief score has to quote what you actually said. Nothing leaves your machine except calls to the model provider: there is no analytics or telemetry.
 
-**Status:** built. P0 (T1–T15) is complete; P1 is in progress. All tests run on
-mocks, so the quick start needs no API key.
+**Status:** built. P0 (T1–T15) and P1 (T16–T20) are complete; only the human
+gates remain. All tests run on mocks, so the quick start needs no API key.
 
 ## Quick start (no key)
 
@@ -13,7 +13,7 @@ npm ci
 npm run dev                     # http://127.0.0.1:3000
 ```
 
-Open the page, pick a card, and start. The header shows a **Mock provider**
+Open the page, pick one of 12 cards, and start. The header shows a **Mock provider**
 badge: the interviewer, whiteboard observer and evaluator are deterministic
 stubs, and nothing leaves the machine. Copy `.env.example`, set
 `PROVIDER_MODE=live`, `OPENAI_API_KEY`, `DECISION_MODEL` and `EVALUATOR_MODEL`
@@ -23,10 +23,27 @@ for real providers.
 npm run verify                  # typecheck, lint, format, tests, oracle, build, scanners, e2e
 npm test                        # Jest only
 npm run e2e                     # Playwright on mocks (Chromium, plus text flows on Firefox and WebKit)
+npm run calibration -- kit <sessionId>…   # H4 blind kit in calibration/: transcript, diagram, scoring sheet
+npm run calibration -- compare <scores.json>  # H4 evaluator-vs-median report
 npm run bench                   # scripted cases on the configured providers; live runs need PAID_TESTS_BUDGET_USD
 npm run smoke:voice             # paid 2-minute live voice smoke; refuses when PAID_TESTS_BUDGET_USD=0
 npm run release:capabilities    # regenerate the matrix in docs/RELEASE_REPORT.md
 ```
+
+## P1 features
+
+- **Replay:** every debrief evidence item opens `/sessions/<id>/replay` at the
+  event it cites, with the transcript and whiteboard of that moment. Replay is
+  GET-only and works by keyboard.
+- **Guided mode:** a Hint control returns three levels of questions per phase,
+  then a no-more-hints line. Hints make no model call, are spoken like an
+  interviewer turn, and the debrief counts them.
+- **Drill mode:** a 10- or 15-minute session on one rubric focus (sizing, API and
+  data, reliability or trade-offs). It starts in the focus phase, reserves the
+  last minute for wrap-up, and the debrief scores only that focus and
+  communication.
+- **12 cards:** three P0 scenarios plus nine more, each with hidden constraints,
+  probes, hints and leak phrases.
 
 ## Configuration
 
@@ -70,7 +87,7 @@ All loop state lives in [PROGRESS.md](PROGRESS.md) and git. If a session ends, s
 
 - [PROGRESS.md](PROGRESS.md) shows each ticket's status and evidence, the agent's Decisions, what it needs from you, and paid spend.
 - `git log --oneline main` shows commits named `T<N>: …`. Each ticket is built on its own branch, `t<N>-<slug>`.
-- [docs/PLAN.md](docs/PLAN.md) has 22 tickets. P0 (T1–T15) builds the core, and P1 (T16–T20) adds replay, guided and drill modes, and 12 cards. Each phase has a Definition of Done.
+- [docs/PLAN.md](docs/PLAN.md) has 22 tickets. P0 (T1–T15) built the core, and P1 (T16–T20) added replay, guided and drill modes, and the 12-card library. Each phase has a Definition of Done.
 
 ## Your part: the human gates
 
@@ -78,10 +95,10 @@ The agent prepares each gate and adds a line under **Needs human** in PROGRESS.m
 
 | Gate | When | What you do |
 |---|---|---|
-| H3 Card review | Any time; it doesn't block | Read the cards in `content/cards/` (3 now, 12 after T19) and note anything unrealistic |
+| H3 Card review | Any time; it doesn't block | Read the 12 cards in `content/cards/` and note anything unrealistic |
 | H2 Paid runs | When PROGRESS asks, after T13b | In `.env.local`, set `OPENAI_API_KEY` and `PAID_TESTS_BUDGET_USD`. $10 is a reasonable first budget: one benchmark is about 15 short text sessions plus 9 evaluator runs, and [DESIGN §3](docs/DESIGN.md#3-estimates) puts a full 60-minute text session at $0.20–0.90. The scripts stop at the cap |
 | H1 Real voice | After the paid voice smoke | Run one 10-minute and one 45-minute voice session in Chrome with a real mic. Paste the latency report from the debrief's Diagnostics section into PROGRESS, and note false triggers or clipped speech |
-| H4 Calibration | After P0 | Have at least 3 interviewers blind-score at least 5 sessions |
+| H4 Calibration | After P1 | Run `npm run calibration -- kit <ids…>`, have at least 3 interviewers blind-score at least 5 sessions, then `npm run calibration -- compare <scores.json>` |
 | H5 Security review | Before exposing the app beyond your machine | Outside P0 |
 
 To close a gate, replace `Open.` on its line with `Passed YYYY-MM-DD by <name>: <one-line result>.`
