@@ -1,0 +1,32 @@
+{
+  "version": "voice.v1",
+  "vad": {
+    "minSpeechMs": 250,
+    "hangoverMs": 700,
+    "calibrationMs": 1000,
+    "thresholdMultiplier": 3,
+    "minThreshold": 0.01,
+    "maxThreshold": 0.2
+  },
+  "transcription": {
+    "keywords": [
+      "system design",
+      "throughput",
+      "latency",
+      "consistency",
+      "availability",
+      "idempotent",
+      "sharding",
+      "replication",
+      "backpressure",
+      "failover"
+    ]
+  },
+  "tts": {
+    "voice": "cedar",
+    "model": "gpt-4o-mini-tts"
+  },
+  "pushToTalk": {
+    "key": " "
+  }
+}

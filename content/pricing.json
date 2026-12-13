@@ -1,0 +1,32 @@
+{
+  "version": "pricing.v1",
+  "evaluatorReserveUsd": 0.25,
+  "models": {
+    "gpt-6.1-terra": {
+      "inputPer1M": 1.0,
+      "outputPer1M": 5.0,
+      "cachedInputPer1M": 0.05,
+      "source": "https://developers.openai.com/api/docs/models/gpt-6.1-terra",
+      "checked": "2026-12-12"
+    },
+    "gpt-6.2-sol": {
+      "inputPer1M": 2.0,
+      "outputPer1M": 10.0,
+      "cachedInputPer1M": 0.1,
+      "source": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+      "checked": "2026-12-12"
+    },
+    "gpt-live-transcribe": {
+      "audioPerMin": 0.017,
+      "source": "https://developers.openai.com/api/docs/models/gpt-live-transcribe",
+      "checked": "2026-12-12"
+    },
+    "gpt-4o-mini-tts": {
+      "textInputPer1M": 0.6,
+      "audioOutputPer1M": 12.0,
+      "source": "https://developers.openai.com/api/docs/pricing",
+      "checked": "2026-12-12",
+      "shutdown": "2027-01-06"
+    }
+  }
+}
