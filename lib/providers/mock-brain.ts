@@ -4,6 +4,14 @@ import type { TextModel } from "@/lib/interview/types";
 const CANDIDATE_LINE =
   /\[([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\] candidate:/g;
 
+/** Validator-clean probes, cycled by candidate turn so the mock cannot repeat. */
+const MOCK_PROBES = [
+  "What breaks first when that part is under peak load?",
+  "What happens to a retry when the downstream is still slow?",
+  "Where does the first duplicate come from?",
+  "What do you do when the queue backs up for one tenant?",
+];
+
 /**
  * A deterministic, validator-clean mock: probe the latest candidate turn.
  * Utterance has no digits, leak phrases, praise or proposal; one question mark.
@@ -51,10 +59,11 @@ export function createHeuristicBrain(): TextModel {
             },
           ]
         : undefined;
+      const probe = MOCK_PROBES[(ids.length - 1) % MOCK_PROBES.length];
       return Promise.resolve({
         object: {
           action: "probe",
-          utterance: "What breaks first when that part is under peak load?",
+          utterance: probe,
           revealConstraintIds: [],
           evidenceEventIds: [last],
           rationaleCode: "failure_mode",

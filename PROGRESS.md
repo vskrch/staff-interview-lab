@@ -40,6 +40,7 @@ Status values: `todo`, `doing`, `done`, `blocked: <reason>`, `gate: H<n>`.
 
 ## Decisions
 
+- UI/voice pass: the mock brain cycles four validator-clean probes by candidate turn count, so a demo or screenshot cannot show the same question twice. The live provider prompt is unchanged.
 - T15 review: the [review] pass was done as a separate read of the T15 diff against PLAN's Accept list and SPEC §11/§14/§15 because child-agent capacity was exhausted earlier (free usage limit); no second model was available.
 - T15 dev CSP: `script-src` adds `'unsafe-eval'` only when `NODE_ENV=development` (Next's dev runtime needs it); the release test and production build assert the strict set, so the quick start can use `npm run dev` without a CSP page error.
 - T15 capabilities: every provider implementation declares its role, mode, models, transport and notes in `lib/providers/capabilities.ts`; the release-report matrix is generated from it and a test fails if the embedded copy drifts.
@@ -92,7 +93,7 @@ Scope: product-quality redesign of every screen, live microphone monitoring and 
 - Fixed a real CSP bug found by the screenshot pass: `/sessions` was prerendered static, so its script tags carried a build-time nonce while middleware issued a fresh one. Every chunk was blocked and history stayed on "Loading...". `app/sessions/layout.tsx` now forces the route dynamic.
 - Restored test-owned accessible copy while keeping the new design: `Daily budget left: $`, `Guided (hints)`, `Guided session: N hints.`, `Unrepaired`, `VAD hangover: N ms`, and the `Drill: sizing and communication` heading.
 - Setup radios use a full-label invisible input; the prior `sr-only` input was intercepted by label content and could not be checked by Playwright. Voice is the default channel when available.
-- Evidence: `npm run verify` green in 85.6 s — typecheck, lint, format, Jest 568/568 in 42 suites with 20 snapshots, Python oracle 5/5, 12 cards clean, build under egress guard with 0 connections, bundle secret scan clean, annotations clean, Playwright 15/15 (11 Chromium, 2 Firefox, 2 WebKit) and e2e server egress clean. `npm run docs:screenshots` wrote setup, interview, debrief, replay, guided, drill and history after the CSP fix.
+- Evidence: `npm run verify` green in 85.7 s — typecheck, lint, format, Jest 569/569 in 43 suites with 20 snapshots, Python oracle 5/5, 12 cards clean, build under egress guard with 0 connections, bundle secret scan clean, annotations clean, Playwright 15/15 (11 Chromium, 2 Firefox, 2 WebKit) and e2e server egress clean. `npm run docs:screenshots` wrote setup, interview, debrief, replay, guided, drill and history after the CSP fix.
 
 ## Paid spend
 

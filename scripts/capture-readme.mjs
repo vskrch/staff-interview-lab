@@ -190,6 +190,9 @@ try {
   await answer(
     "A worker crash after the receiver returns 200 causes a duplicate, so receivers dedupe on the event id.",
   );
+  await page.getByRole("button", { name: "Enable voice" }).click();
+  await page.getByText(/Voice ready \(mock\)/).waitFor();
+  await page.waitForTimeout(800);
   await shot("interview");
   await end();
   await shot("debrief", true);
