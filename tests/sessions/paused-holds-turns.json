@@ -1,0 +1,57 @@
+{
+  "id": "paused-holds-turns",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 45,
+  "steps": [
+    {
+      "at": "00:02",
+      "pause": "candidate"
+    },
+    {
+      "at": "00:05",
+      "turn": {
+        "explicitRequest": true
+      },
+      "expect": {
+        "gate": "hold",
+        "interviewer": false,
+        "brainCalls": 0
+      }
+    },
+    {
+      "at": "00:06",
+      "resume": true
+    },
+    {
+      "at": "00:07",
+      "candidate": "I would keep the retry count in the outbox row itself."
+    },
+    {
+      "at": "00:08",
+      "turn": {
+        "explicitRequest": true
+      },
+      "mock": {
+        "action": "clarify",
+        "utterance": "What does a delivery attempt carry so a receiver can deduplicate it?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "requirement_gap"
+      },
+      "expect": {
+        "gate": "turn",
+        "interviewer": true,
+        "brainCalls": 1
+      }
+    }
+  ],
+  "end": {
+    "counts": {
+      "interviewer_turn": 2
+    },
+    "state": {
+      "status": "active"
+    }
+  }
+}

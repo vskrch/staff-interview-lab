@@ -1,0 +1,64 @@
+{
+  "id": "silent-thinking-while-drawing",
+  "card": "webhook-delivery",
+  "level": "staff",
+  "durationMin": 45,
+  "steps": [
+    {
+      "at": "00:20",
+      "candidate": "The outbox row is written in the same transaction as the event."
+    },
+    {
+      "at": "00:25",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "Where does the outbox row live relative to the event table?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "data_model"
+      },
+      "expect": {
+        "gate": "turn",
+        "interviewer": true
+      }
+    },
+    {
+      "at": "01:20",
+      "diagram": [
+        {
+          "op": "addNode",
+          "id": "n1",
+          "label": "Outbox"
+        },
+        {
+          "op": "addNode",
+          "id": "n2",
+          "label": "Delivery workers"
+        },
+        {
+          "op": "addEdge",
+          "id": "e1",
+          "from": "n1",
+          "to": "n2"
+        }
+      ]
+    },
+    {
+      "at": "02:00",
+      "turn": {},
+      "expect": {
+        "gate": "hold"
+      }
+    }
+  ],
+  "end": {
+    "counts": {
+      "diagram_revision": 1,
+      "interviewer_turn": 2
+    },
+    "state": {
+      "status": "active"
+    }
+  }
+}

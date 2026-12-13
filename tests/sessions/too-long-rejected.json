@@ -1,0 +1,47 @@
+{
+  "id": "too-long-rejected",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 45,
+  "steps": [
+    {
+      "at": "00:20",
+      "candidate": "The API takes an event and returns an acceptance id."
+    },
+    {
+      "at": "00:25",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "Tell me how the outbox row moves from the database into the worker handoff and then how a retry is scheduled after a failed attempt against a tenant endpoint that is currently returning errors under load and how the system tells a tenant that their events are delayed or dropped while still keeping the failure isolated from the other tenants in the fleet today.",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "failure_mode"
+      },
+      "expect": {
+        "gate": "turn",
+        "interviewer": false,
+        "rejected": ["too_long"]
+      }
+    },
+    {
+      "mock": {
+        "action": "probe",
+        "utterance": "What breaks first for one tenant when the fleet is at peak?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "overload"
+      },
+      "expect": {
+        "interviewer": true,
+        "brainCalls": 2
+      }
+    }
+  ],
+  "end": {
+    "counts": {
+      "interviewer_turn": 2,
+      "decision_rejected": 1
+    }
+  }
+}

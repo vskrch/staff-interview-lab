@@ -1,0 +1,58 @@
+{
+  "id": "thirty-minute-wrap-up",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 30,
+  "steps": [
+    {
+      "at": "27:58",
+      "candidate": "The main tradeoff is per-tenant isolation against fleet cost."
+    },
+    {
+      "at": "27:59",
+      "turn": {
+        "explicitRequest": true
+      },
+      "mock": {
+        "action": "probe",
+        "utterance": "What is the one tradeoff you would call out in review?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "time_management"
+      },
+      "expect": {
+        "gate": "turn",
+        "interviewer": true
+      }
+    },
+    {
+      "at": "28:00",
+      "turn": {},
+      "mock": {
+        "action": "wait",
+        "utterance": "",
+        "revealConstraintIds": [],
+        "evidenceEventIds": [],
+        "rationaleCode": "silence_checkin"
+      }
+    },
+    {
+      "at": "30:00",
+      "turn": {},
+      "expect": {
+        "gate": "hold"
+      }
+    }
+  ],
+  "end": {
+    "counts": {
+      "ended": 1,
+      "phase_changed": 1
+    },
+    "ended": "time",
+    "state": {
+      "status": "ended",
+      "phase": "wrap_up"
+    }
+  }
+}

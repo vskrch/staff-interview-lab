@@ -1,0 +1,25 @@
+{
+  "id": "checkin-offered-after-silence",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 45,
+  "steps": [
+    { "at": "00:30", "turn": {}, "expect": { "gate": "hold" } },
+    {
+      "at": "01:05",
+      "turn": {},
+      "mock": {
+        "action": "wait",
+        "utterance": "",
+        "revealConstraintIds": [],
+        "evidenceEventIds": [],
+        "rationaleCode": "silence_checkin"
+      },
+      "expect": { "gate": "checkin", "interviewer": true }
+    }
+  ],
+  "end": {
+    "counts": { "interviewer_turn": 2, "decision_rejected": 0 },
+    "state": { "status": "active" }
+  }
+}

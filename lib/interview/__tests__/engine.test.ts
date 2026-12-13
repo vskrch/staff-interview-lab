@@ -277,6 +277,37 @@ describe("turn loop", () => {
     }
   });
 
+  it("counts a brain call that hangs past brainTimeoutS as a failed attempt", async () => {
+    jest.useFakeTimers();
+    const hanging: TextModel = {
+      name: "hanging",
+      generateObject: () => new Promise(() => undefined),
+    };
+    const h = setup([], { brain: hanging });
+    try {
+      await createSession(h);
+      await candidate(h, "I would keep the queue in the same database.");
+      h.clock.advance(3000);
+      const pending = h.engine.turn(h.sessionId, CLIENT, {});
+      await jest.advanceTimersByTimeAsync(
+        content.policy.brainTimeoutS * 1000 + 10,
+      );
+      const result = await pending;
+      expect(result.interviewerTurn).toBeNull();
+      const errors = h.store
+        .events(h.sessionId)
+        .filter((e) => e.type === "provider_event");
+      expect(errors).toHaveLength(1);
+      expect(errors[0]?.payload).toMatchObject({
+        kind: "error",
+        detail: { stage: "decision" },
+      });
+    } finally {
+      jest.useRealTimers();
+      h.cleanup();
+    }
+  });
+
   it("makes exactly one brain call for two concurrent turns", async () => {
     let calls = 0;
     const slow: TextModel = {

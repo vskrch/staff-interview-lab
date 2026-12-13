@@ -1,0 +1,47 @@
+{
+  "id": "unknown-evidence-rejected",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 45,
+  "steps": [
+    {
+      "at": "00:20",
+      "candidate": "The receiver deduplicates on the event id before doing work."
+    },
+    {
+      "at": "00:25",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "How long should the deduplication record live?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["99999999-9999-4999-8999-999999999999"],
+        "rationaleCode": "consistency"
+      },
+      "expect": {
+        "gate": "turn",
+        "interviewer": false,
+        "rejected": ["evidence:unknown:99999999-9999-4999-8999-999999999999"]
+      }
+    },
+    {
+      "mock": {
+        "action": "probe",
+        "utterance": "What sets the deduplication window length?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "consistency"
+      },
+      "expect": {
+        "interviewer": true,
+        "brainCalls": 2
+      }
+    }
+  ],
+  "end": {
+    "counts": {
+      "interviewer_turn": 2,
+      "decision_rejected": 1
+    }
+  }
+}

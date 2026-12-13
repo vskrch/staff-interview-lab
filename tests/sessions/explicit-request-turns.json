@@ -1,0 +1,35 @@
+{
+  "id": "explicit-request-turns",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 45,
+  "steps": [
+    {
+      "at": "00:04",
+      "candidate": "I would begin with one queue per tenant and a capped retry policy."
+    },
+    {
+      "at": "00:05",
+      "turn": {
+        "explicitRequest": true
+      },
+      "mock": {
+        "action": "clarify",
+        "utterance": "Which failure matters most: duplicate delivery or a missed event?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "requirement_gap"
+      },
+      "expect": {
+        "gate": "turn",
+        "interviewer": true,
+        "brainCalls": 1
+      }
+    }
+  ],
+  "end": {
+    "counts": {
+      "interviewer_turn": 2
+    }
+  }
+}

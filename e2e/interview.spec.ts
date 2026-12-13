@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -100,5 +102,185 @@ test("a second tab is told the session is open elsewhere", async ({
     timeout: 20_000,
   });
   await other.close();
+  expect(foreign).toEqual([]);
+});
+
+test("whiteboard revisions are debounced, bound and restored", async ({
+  page,
+}) => {
+  const foreign: string[] = [];
+  const fontRequests: string[] = [];
+  await guardEgress(page, foreign);
+  page.on("request", (request) => {
+    if (request.url().includes("/excalidraw-assets/fonts/")) {
+      fontRequests.push(request.url());
+    }
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start interview" }).click();
+  await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
+
+  const whiteboard = page.getByTestId("whiteboard");
+  await expect(whiteboard).toBeVisible();
+  await page.waitForSelector(".excalidraw canvas", { state: "visible" });
+  await page.waitForTimeout(500);
+  const box = await whiteboard.boundingBox();
+  expect(box).not.toBeNull();
+  const x = box?.x ?? 0;
+  const y = box?.y ?? 0;
+
+  // Clear of the left properties panel that opens once a shape is selected.
+  const box1 = { x: x + 260, y: y + 160, w: 150, h: 110 };
+  const box2 = { x: x + 520, y: y + 160, w: 150, h: 110 };
+
+  // The toolbar testids sit on hidden radio inputs; the clickable target is
+  // the wrapping label. Excalidraw drops back to selection after each shape,
+  // so re-pick the tool unless it is already active.
+  async function pick(tool: string) {
+    const radio = page.getByTestId(`toolbar-${tool}`);
+    if (!(await radio.isChecked())) await radio.locator("..").click();
+    await page.waitForTimeout(250);
+  }
+  async function drawRect(rect: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  }) {
+    await pick("rectangle");
+    await page.mouse.move(rect.x, rect.y);
+    await page.mouse.down();
+    await page.waitForTimeout(80);
+    await page.mouse.move(rect.x + rect.w / 2, rect.y + rect.h / 2, {
+      steps: 6,
+    });
+    await page.mouse.move(rect.x + rect.w, rect.y + rect.h, { steps: 6 });
+    await page.mouse.up();
+    await page.waitForTimeout(250);
+  }
+  async function label(
+    rect: { x: number; y: number; w: number; h: number },
+    text: string,
+  ) {
+    await page.mouse.dblclick(rect.x + rect.w / 2, rect.y + rect.h / 2);
+    await page.waitForTimeout(250);
+    expect(
+      await page.evaluate(() =>
+        Boolean(document.querySelector(".excalidraw textarea")),
+      ),
+    ).toBe(true);
+    await page.keyboard.type(text);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+  }
+  await drawRect(box1);
+  await drawRect(box2);
+  await pick("selection");
+  await label(box1, "Outbox");
+  await label(box2, "Workers");
+
+  await pick("arrow");
+  await page.mouse.move(box1.x + 25, box1.y + box1.h / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(80);
+  await page.mouse.move(box2.x + box2.w - 25, box2.y + box2.h / 2, {
+    steps: 20,
+  });
+  await page.waitForTimeout(80);
+  await page.mouse.up();
+
+  const readState = async () =>
+    (await page.evaluate(async () => {
+      const clientId = sessionStorage.getItem("interview-lab-client-id") ?? "";
+      const id = location.pathname.split("/").pop() ?? "";
+      const response = await fetch(`/api/sessions/${id}?clientId=${clientId}`);
+      return (await response.json()) as unknown;
+    })) as {
+      events: {
+        type: string;
+        payload: {
+          graph?: { nodes: { label: string | null }[]; edges: unknown[] };
+        };
+      }[];
+      state: { latestScene: unknown[] | null; latestClientSeq: number };
+    };
+
+  await expect
+    .poll(
+      async () => {
+        const state = await readState();
+        return state.events.filter((event) => event.type === "diagram_revision")
+          .length;
+      },
+      { timeout: 20_000 },
+    )
+    .toBeGreaterThan(0);
+
+  await page.waitForTimeout(4000);
+  const afterDraw = await readState();
+  const revisions = afterDraw.events.filter(
+    (event) => event.type === "diagram_revision",
+  );
+  const graph = revisions.at(-1)?.payload.graph;
+  const labels = (graph?.nodes ?? []).map((node) => node.label).filter(Boolean);
+  expect(labels).toEqual(expect.arrayContaining(["Outbox", "Workers"]));
+  expect(revisions.at(-1)?.payload.graph?.edges.length ?? 0).toBeGreaterThan(0);
+  expect(afterDraw.state.latestScene?.length ?? 0).toBeGreaterThan(0);
+  expect(fontRequests.length).toBeGreaterThan(0);
+  expect(
+    fontRequests.every((url) =>
+      url.startsWith("http://127.0.0.1:3100/excalidraw-assets/fonts/"),
+    ),
+  ).toBe(true);
+
+  if (process.env.EXPORT_SCENE_FIXTURES === "1") {
+    const path = join(
+      process.cwd(),
+      "lib/interview/__tests__/fixtures/two-box-arrow.scene.json",
+    );
+    writeFileSync(
+      path,
+      `${JSON.stringify(afterDraw.state.latestScene, null, 2)}\n`,
+    );
+    expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(
+      afterDraw.state.latestScene,
+    );
+  }
+
+  const before = afterDraw.state.latestClientSeq;
+  await page.reload();
+  await expect(page.getByTestId("whiteboard")).toBeVisible();
+  const afterReload = await readState();
+  expect(afterReload.state.latestClientSeq).toBe(before);
+  expect(afterReload.state.latestScene?.length ?? 0).toBeGreaterThan(0);
+
+  expect(foreign).toEqual([]);
+});
+
+test("the interviewer-unavailable banner appears after failures and clears", async ({
+  page,
+}) => {
+  const foreign: string[] = [];
+  await guardEgress(page, foreign);
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start interview" }).click();
+  await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
+
+  const input = page.getByLabel("Your answer");
+  await expect(input).toBeVisible();
+  await input.fill(
+    "One queue, capped retries, and a dead letter path. [fail-brain]",
+  );
+  await page.getByRole("button", { name: "Send" }).click();
+
+  const banner = page.getByText("Interviewer unavailable, retrying.");
+  await expect(banner).toBeVisible({ timeout: 30_000 });
+
+  await input.fill("The receiver dedupes on the event id before doing work.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(banner).not.toBeVisible({ timeout: 30_000 });
+
   expect(foreign).toEqual([]);
 });

@@ -73,6 +73,8 @@ export interface SessionView {
     endedReason: string | null;
     assessment: AssessmentView | null;
     spendUsd: number;
+    latestScene: unknown[] | null;
+    latestClientSeq: number;
   };
   events: LedgerEvent[];
   providerMode?: "live" | "mock";

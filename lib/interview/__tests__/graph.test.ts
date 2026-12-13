@@ -1,5 +1,20 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { extractGraph, graphDiffKeys, graphToText } from "../graph";
 import type { GraphElement } from "../graph";
+
+/**
+ * Exported from the real Excalidraw editor through Playwright (T9):
+ * two labelled rectangles joined by one bound arrow.
+ */
+function editorScene(): GraphElement[] {
+  return JSON.parse(
+    readFileSync(
+      join(__dirname, "fixtures", "two-box-arrow.scene.json"),
+      "utf8",
+    ),
+  ) as GraphElement[];
+}
 
 function rect(id: string, extra: Partial<GraphElement> = {}): GraphElement {
   return { id, type: "rectangle", ...extra };
@@ -34,6 +49,39 @@ function twoBoxScene(): GraphElement[] {
     label("t3", "query", "a1"),
   ];
 }
+
+describe("a scene drawn in the real editor", () => {
+  it("extracts the two labelled nodes and one forward edge", () => {
+    const graph = extractGraph(editorScene());
+
+    expect(graph.nodes.map((node) => node.label)).toEqual([
+      "Outbox",
+      "Workers",
+    ]);
+    expect(graph.edges).toHaveLength(1);
+    expect(graph.edges[0]?.direction).toBe("forward");
+    expect(graph.unknowns).toEqual([]);
+    expect(graphToText(graph)).toContain(
+      `edge ${graph.edges[0]?.from ?? ""} -> ${graph.edges[0]?.to ?? ""}`,
+    );
+  });
+
+  it("renders the graph as text", () => {
+    expect(graphToText(extractGraph(editorScene()))).toMatchSnapshot();
+  });
+
+  it("ignores a move: the scene file differs only in position", () => {
+    const scene = editorScene();
+    const moved = scene.map((element) => ({
+      ...element,
+      x: Number(element.x ?? 0) + 40,
+      y: Number(element.y ?? 0) + 40,
+    }));
+    expect(graphDiffKeys(extractGraph(moved))).toEqual(
+      graphDiffKeys(extractGraph(scene)),
+    );
+  });
+});
 
 describe("extractGraph nodes", () => {
   it("extracts a labeled rectangle", () => {

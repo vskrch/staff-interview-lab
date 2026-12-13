@@ -17,6 +17,17 @@ export function createHeuristicBrain(): TextModel {
         match[1] === undefined ? [] : [match[1]],
       );
       const last = ids.at(-1);
+      // Deterministic fault injection for the mock provider (PLAN T7b): a
+      // latest candidate turn containing this marker makes the decision fail,
+      // so the "interviewer unavailable" banner is testable without a live
+      // outage. Never reachable in live mode.
+      const candidateTexts = [
+        ...text.matchAll(/\[[0-9a-f-]{36}\] candidate: (.*)/g),
+      ];
+      const lastCandidateText = candidateTexts.at(-1)?.[1] ?? "";
+      if (/\[fail-brain\]/i.test(lastCandidateText)) {
+        return Promise.reject(new Error("simulated provider outage"));
+      }
       if (!last) {
         return Promise.resolve({
           object: {

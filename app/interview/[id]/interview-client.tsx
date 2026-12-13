@@ -18,12 +18,16 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import {
+  ApiError,
   appendEvent,
   fetchSession,
   runTurn,
   type LedgerEvent,
   type SessionView,
 } from "@/lib/client/api";
+import { Whiteboard } from "./whiteboard";
+import type { DiagramRevision } from "@/lib/interview/types";
+import { interviewerUnavailable } from "@/lib/interview/health";
 
 interface Entry {
   eventId: string;
@@ -159,6 +163,7 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
         await refresh();
         return;
       } catch (cause) {
+        if (cause instanceof ApiError && cause.code === "stale_diagram") return;
         const conflict =
           cause instanceof Error && "status" in cause && cause.status === 409;
         if (!conflict || attempt === 3) throw cause;
@@ -235,10 +240,21 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
     }
   }
 
+  const onRevision = useCallback(
+    (revision: DiagramRevision) => {
+      void appendWithRetry("diagram_revision", revision);
+    },
+    // appendWithRetry reads the current view; a new view re-creates it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- view is the dependency
+    [view],
+  );
+
   const entries = useMemo(
     () => (view ? transcriptOf(view.events) : []),
     [view],
   );
+
+  const unavailable = view ? interviewerUnavailable(view.events) : false;
 
   const elapsed =
     view === null
@@ -331,12 +347,28 @@ export function InterviewClient({ sessionId }: { sessionId: string }) {
         </AlertDialog>
       </header>
 
+      {unavailable ? (
+        <p
+          role="status"
+          className="border-b border-amber-500/40 bg-amber-50 px-4 py-2 text-sm"
+        >
+          Interviewer unavailable, retrying.
+        </p>
+      ) : null}
+
       <div className="grid flex-1 gap-4 p-4 lg:grid-cols-[1fr_24rem]">
         <section
           aria-label="Whiteboard"
-          className="flex min-h-[24rem] items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground"
+          className="h-[calc(100vh-6rem)] overflow-hidden rounded-md border"
         >
-          The whiteboard loads with your session.
+          {view ? (
+            <Whiteboard
+              initialScene={view.state.latestScene}
+              initialClientSeq={view.state.latestClientSeq}
+              onRevision={onRevision}
+              readOnly={view.state.status === "ended"}
+            />
+          ) : null}
         </section>
 
         <aside className="flex min-h-0 flex-col gap-3">

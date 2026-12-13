@@ -24,6 +24,12 @@ const SECRET_PATTERNS = [
   },
 ];
 
+// TD-21: @excalidraw/excalidraw ships its public Firebase *web* config in the
+// bundle. A Firebase web API key is a client identifier, not a secret, and the
+// app never enables Excalidraw collaboration. Redacted before scanning so the
+// rest of the bundle is still checked.
+const VENDORED_PUBLIC_CONFIG = ["AIzaSyAd15pYlMci_xIp9ko6wkEsDzAAA0Dn0RU"];
+
 const TEXT_EXT = /\.(?:js|mjs|cjs|css|html|json|txt|map|wasm|svg)$/i;
 const MAX_BYTES = 8 * 1024 * 1024;
 
@@ -58,6 +64,9 @@ function main(roots) {
         text = readFileSync(file, "utf8");
       } catch {
         continue;
+      }
+      for (const literal of VENDORED_PUBLIC_CONFIG) {
+        text = text.split(literal).join("[vendored-public-config]");
       }
       for (const { name, re } of SECRET_PATTERNS) {
         const match = re.exec(text);

@@ -123,6 +123,13 @@ export interface DiagramGraph {
   unknowns: DiagramUnknown[];
 }
 
+/** One debounced whiteboard revision (SPEC §7). */
+export interface DiagramRevision {
+  clientSeq: number;
+  scene: unknown[];
+  graph: DiagramGraph;
+}
+
 export type Evidence =
   | { eventId: string; quote: string }
   | { eventId: string; node: string }

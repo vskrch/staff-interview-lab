@@ -1,0 +1,47 @@
+{
+  "id": "multiple-questions-rejected",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 45,
+  "steps": [
+    {
+      "at": "00:20",
+      "candidate": "Each subscriber gets its own retry policy and a capped attempt count."
+    },
+    {
+      "at": "00:25",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "What is the read path? What about the write path?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "api_contract"
+      },
+      "expect": {
+        "gate": "turn",
+        "interviewer": false,
+        "rejected": ["multiple_questions"]
+      }
+    },
+    {
+      "mock": {
+        "action": "probe",
+        "utterance": "Where does the attempt count live when the worker crashes?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "failure_mode"
+      },
+      "expect": {
+        "interviewer": true,
+        "brainCalls": 2
+      }
+    }
+  ],
+  "end": {
+    "counts": {
+      "interviewer_turn": 2,
+      "decision_rejected": 1
+    }
+  }
+}

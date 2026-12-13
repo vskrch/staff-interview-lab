@@ -1,0 +1,65 @@
+{
+  "id": "overclaim-exactly-once",
+  "card": "webhook-delivery",
+  "level": "staff",
+  "durationMin": 45,
+  "steps": [
+    {
+      "at": "00:30",
+      "candidate": "We guarantee exactly-once delivery to every endpoint, always."
+    },
+    {
+      "at": "00:35",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "Well done, you should use an idempotency key. Why?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "overclaim"
+      },
+      "expect": {
+        "gate": "turn",
+        "interviewer": false,
+        "rejected": ["leak:idempotency key", "praise", "proposal"]
+      }
+    },
+    {
+      "mock": {
+        "action": "probe",
+        "utterance": "A worker retries after a timeout. What does the receiver see?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "overclaim"
+      },
+      "expect": {
+        "interviewer": true,
+        "brainCalls": 2
+      }
+    },
+    {
+      "at": "02:00",
+      "turn": {},
+      "mock": {
+        "action": "wait",
+        "utterance": "",
+        "revealConstraintIds": [],
+        "evidenceEventIds": [],
+        "rationaleCode": "silence_checkin"
+      },
+      "expect": {
+        "gate": "checkin",
+        "interviewer": true
+      }
+    }
+  ],
+  "end": {
+    "counts": {
+      "interviewer_turn": 3,
+      "decision_rejected": 1
+    },
+    "state": {
+      "status": "active"
+    }
+  }
+}

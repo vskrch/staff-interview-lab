@@ -1,0 +1,42 @@
+{
+  "id": "checkin-rejects-probe",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 45,
+  "steps": [
+    {
+      "at": "01:05",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "Where would the retry loop live?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$event:1"],
+        "rationaleCode": "failure_mode"
+      },
+      "expect": {
+        "gate": "checkin",
+        "interviewer": false,
+        "rejected": ["checkin:probe"]
+      }
+    },
+    {
+      "mock": {
+        "action": "wait",
+        "utterance": "",
+        "revealConstraintIds": [],
+        "evidenceEventIds": [],
+        "rationaleCode": "silence_checkin"
+      },
+      "expect": {
+        "interviewer": true
+      }
+    }
+  ],
+  "end": {
+    "counts": {
+      "interviewer_turn": 2,
+      "decision_rejected": 1
+    }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "id": "phase-backward-rejected",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 45,
+  "steps": [
+    {
+      "at": "00:15",
+      "candidate": "I would size the write volume first and then sketch the API."
+    },
+    {
+      "at": "00:20",
+      "turn": {},
+      "mock": {
+        "action": "transition",
+        "utterance": "Let us size the write path first.",
+        "revealConstraintIds": [],
+        "phase": "requirements",
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "time_management"
+      },
+      "expect": {
+        "gate": "turn",
+        "interviewer": false,
+        "rejected": ["phase:backward:requirements"]
+      }
+    },
+    {
+      "mock": {
+        "action": "transition",
+        "utterance": "Let us size the write volume next.",
+        "revealConstraintIds": [],
+        "phase": "estimation",
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "time_management"
+      },
+      "expect": {
+        "interviewer": true,
+        "brainCalls": 2
+      }
+    }
+  ],
+  "end": {
+    "counts": {
+      "interviewer_turn": 2,
+      "decision_rejected": 1,
+      "phase_changed": 1
+    },
+    "state": {
+      "phase": "estimation"
+    }
+  }
+}

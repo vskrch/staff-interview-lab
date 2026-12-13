@@ -1,0 +1,47 @@
+{
+  "id": "staff-constraint-at-senior",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 45,
+  "steps": [
+    {
+      "at": "00:20",
+      "candidate": "I would start with one queue and split later if a tenant needs isolation."
+    },
+    {
+      "at": "00:25",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "How would a region loss change that split?",
+        "revealConstraintIds": ["regions"],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "failure_mode"
+      },
+      "expect": {
+        "gate": "turn",
+        "interviewer": false,
+        "rejected": ["constraint:level:regions"]
+      }
+    },
+    {
+      "mock": {
+        "action": "probe",
+        "utterance": "What does one queue per tenant change about failure isolation?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "isolation"
+      },
+      "expect": {
+        "interviewer": true,
+        "brainCalls": 2
+      }
+    }
+  ],
+  "end": {
+    "counts": {
+      "interviewer_turn": 2,
+      "decision_rejected": 1
+    }
+  }
+}

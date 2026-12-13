@@ -1,0 +1,24 @@
+{
+  "id": "ends-at-time-with-speech",
+  "card": "webhook-delivery",
+  "level": "staff",
+  "durationMin": 30,
+  "steps": [
+    { "at": "29:50", "speech": { "from": "29:50", "to": "30:10" } },
+    {
+      "at": "30:00",
+      "turn": { "candidateSpeaking": true },
+      "expect": { "gate": "hold", "interviewer": false }
+    },
+    {
+      "at": "30:31",
+      "turn": { "candidateSpeaking": true },
+      "expect": { "gate": "hold", "interviewer": true }
+    }
+  ],
+  "end": {
+    "counts": { "ended": 1, "interviewer_turn": 2 },
+    "ended": "time",
+    "state": { "status": "ended" }
+  }
+}

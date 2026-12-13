@@ -304,14 +304,30 @@ export class Engine {
     };
 
     const call = async (reasons: string[] = []) => {
+      // The adapter also enforces its own timeout; the race here guarantees
+      // that any TextModel, including a hung mock, fails within the budget
+      // (SPEC §6.4: an exceeded brainTimeoutS is a failed attempt).
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        return await this.brain.generateObject({
-          schema: DECISION_JSON_SCHEMA,
-          schemaName: DECISION_SCHEMA_NAME,
-          messages: build(reasons),
-          maxOutputTokens: 400,
-          timeoutMs: policy.brainTimeoutS * 1000,
+        const timeout = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(
+              new Error(
+                `brain timed out after ${String(policy.brainTimeoutS)} s`,
+              ),
+            );
+          }, policy.brainTimeoutS * 1000);
         });
+        return await Promise.race([
+          this.brain.generateObject({
+            schema: DECISION_JSON_SCHEMA,
+            schemaName: DECISION_SCHEMA_NAME,
+            messages: build(reasons),
+            maxOutputTokens: 400,
+            timeoutMs: policy.brainTimeoutS * 1000,
+          }),
+          timeout,
+        ]);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         await this.store.append(sessionId, {
@@ -323,6 +339,8 @@ export class Engine {
           origin: "server",
         });
         return null;
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
       }
     };
 
