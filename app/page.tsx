@@ -29,6 +29,7 @@ export default function HomePage() {
           { value: "guided", label: "Guided (hints)" },
           { value: "drill", label: "Drill" },
         ]}
+        drillDurations={[...content.policy.drill.durations]}
       />
     </main>
   );

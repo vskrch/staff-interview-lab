@@ -63,7 +63,10 @@ export function createMockEvaluator(): TextModel {
     name: "mock-evaluator",
     generateObject: ({ messages }) => {
       const text = messages.map((message) => message.content).join("\n");
-      const sessionId = /<state>([\s\S]*?)<\/state>/.exec(text)?.[1] ?? "";
+      const stateJson =
+        [...text.matchAll(/<state>(\{[\s\S]*?\})<\/state>/g)].at(-1)?.[1] ??
+        "{}";
+      const sessionId = stateJson;
       // Fault injection for the retry e2e: one failure per session, then the
       // retry succeeds. Only reachable through the mock provider.
       if (text.includes("[fail-assessor]") && !failedOnce.has(sessionId)) {
@@ -75,7 +78,25 @@ export function createMockEvaluator(): TextModel {
       const quote = turns.find(
         (turn) => turn.text.trim().split(/\s+/).length >= 2,
       );
-      const ids = rubricIds(text);
+      const allIds = rubricIds(text);
+      let ids = allIds;
+      try {
+        const state = JSON.parse(stateJson) as {
+          mode?: unknown;
+          focus?: unknown;
+        };
+        if (
+          state.mode === "drill" &&
+          typeof state.focus === "string" &&
+          allIds.includes("communication")
+        ) {
+          ids = [state.focus, "communication"].filter((id) =>
+            allIds.includes(id),
+          );
+        }
+      } catch {
+        // Leave the full rubric when the state block is not JSON.
+      }
       const dimensions: RawDimension[] = ids.map((dimensionId) => ({
         dimensionId,
         score: quote ? 2 : null,

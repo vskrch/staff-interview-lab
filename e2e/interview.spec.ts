@@ -728,3 +728,41 @@ test("guided hints escalate, work by keyboard, and the debrief counts them", asy
   await expect(page.getByRole("heading", { name: "Debrief" })).toBeVisible();
   await expect(page.getByText("Guided session: 4 hints.")).toBeVisible();
 });
+
+test("a 10-minute sizing drill ends in a two-dimension debrief", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("radio", { name: /Multi-tenant webhook delivery/ })
+    .check();
+  await page.getByRole("radio", { name: "Drill", exact: true }).check();
+  await page.getByRole("radio", { name: "Sizing", exact: true }).check();
+  await expect(page.getByRole("radio", { name: "10 min" })).toBeChecked();
+  await page.getByRole("button", { name: "Start interview" }).click();
+  await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
+
+  const transcript = page.getByLabel("Transcript");
+  await expect(transcript).toContainText("focus on capacity");
+
+  const input = page.getByLabel("Your answer");
+  await input.fill(
+    "At 50 million events a day I would size for 1200 per second at peak.",
+  );
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(transcript).toContainText("1200 per second");
+
+  await page.getByRole("button", { name: "End", exact: true }).click();
+  await page.getByRole("button", { name: "End session" }).click();
+  await expect(page.getByRole("heading", { name: "Debrief" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Drill: sizing and communication" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "sizing", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "communication", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("2 / 4")).toHaveCount(2);
+});

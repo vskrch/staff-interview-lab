@@ -64,19 +64,26 @@ function ScoreCard({
   sessionId,
   events,
   hintCount,
+  mode,
+  focus,
 }: {
   assessment: AssessmentView;
   sessionId: string;
   events: { eventId: string; sequence: number }[];
   hintCount: number;
+  mode: string;
+  focus?: string;
 }) {
+  const drill = mode === "drill" && focus ? focus.replaceAll("_", " ") : null;
   return (
     <div className="flex flex-col gap-4">
       <Card className="p-4">
         <h2 className="text-lg font-semibold">
-          {assessment.overall === null
-            ? `Not enough evidence for an overall score (${String(assessment.coveragePct)}% coverage)`
-            : `${assessment.overall.toFixed(1)} / 4 at ${String(assessment.coveragePct)}% coverage`}
+          {drill
+            ? `Drill: ${drill} and communication`
+            : assessment.overall === null
+              ? `Not enough evidence for an overall score (${String(assessment.coveragePct)}% coverage)`
+              : `${assessment.overall.toFixed(1)} / 4 at ${String(assessment.coveragePct)}% coverage`}
         </h2>
         <p className="mt-2 text-sm text-muted-foreground">
           {assessment.summary}
@@ -367,6 +374,8 @@ export function DebriefClient({
           sessionId={sessionId}
           events={view.events}
           hintCount={view.state.hintCount}
+          mode={view.state.config.mode}
+          focus={view.state.config.focus}
         />
       ) : (
         <Card className="p-4">

@@ -413,6 +413,7 @@ function lintCard(rel, file, card) {
   }
 }
 
+const lintedCards = [];
 for (const file of cardFiles) {
   const rel = `cards/${file}`;
   let card;
@@ -423,6 +424,39 @@ for (const file of cardFiles) {
     continue;
   }
   lintCard(rel, file, card);
+  lintedCards.push({ rel, card });
+}
+
+// SPEC §16.3: every drill opening must pass checkUtterance against every card
+// at each of that card's levels, with the card's numbers as the only sources.
+const drill = policy.drill;
+if (!isObject(drill) || !isObject(drill.openings)) {
+  violations.push("policy.json: drill.openings must be an object");
+} else {
+  for (const [focus, text] of Object.entries(drill.openings)) {
+    if (!isNonEmptyString(text)) {
+      violations.push(
+        `policy.json: drill opening ${focus} must be a non-empty string`,
+      );
+      continue;
+    }
+    for (const { rel, card } of lintedCards) {
+      const cardLevels = Array.isArray(card.levels) ? card.levels : [];
+      for (const level of cardLevels) {
+        if (LEVELS.includes(level)) {
+          checkUtteranceAt(
+            rel,
+            (message) => violations.push(message),
+            `drill opening ${focus}`,
+            "probe",
+            text,
+            level,
+            card,
+          );
+        }
+      }
+    }
+  }
 }
 
 if (violations.length > 0) {

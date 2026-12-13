@@ -15,20 +15,30 @@ const LEVELS = [
   { value: "senior", label: "Senior" },
   { value: "staff", label: "Staff" },
 ];
-const DURATIONS = [30, 45, 60];
+const DRILL_FOCUSES = [
+  { value: "sizing", label: "Sizing" },
+  { value: "api_data", label: "API and data" },
+  { value: "reliability", label: "Reliability" },
+  { value: "tradeoffs", label: "Trade-offs" },
+] as const;
 
 export function SetupForm({
   cards,
   modes,
+  drillDurations,
 }: {
   cards: PublicCardView[];
   modes: { value: SessionMode; label: string }[];
+  drillDurations: number[];
 }) {
   const router = useRouter();
   const [cardId, setCardId] = useState(cards[0]?.id ?? "");
   const [level, setLevel] = useState("senior");
   const [duration, setDuration] = useState(45);
   const [mode, setMode] = useState<SessionMode>("interview");
+  const [focus, setFocus] =
+    useState<(typeof DRILL_FOCUSES)[number]["value"]>("sizing");
+  const durations = mode === "drill" ? drillDurations : [30, 45, 60];
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [input, setInput] = useState<"text" | "voice">("text");
@@ -59,6 +69,7 @@ export function SetupForm({
         durationMin: duration,
         input,
         mode,
+        ...(mode === "drill" ? { focus } : {}),
       });
       router.push(`/interview/${created.sessionId}`);
     } catch (cause) {
@@ -148,7 +159,7 @@ export function SetupForm({
           <fieldset className="flex flex-col gap-2">
             <legend className="text-sm font-medium">Duration</legend>
             <div className="flex gap-2">
-              {DURATIONS.map((minutes) => (
+              {durations.map((minutes) => (
                 <label
                   key={minutes}
                   className="flex items-center gap-2 text-sm"
@@ -184,6 +195,9 @@ export function SetupForm({
                   checked={mode === option.value}
                   onChange={() => {
                     setMode(option.value);
+                    setDuration(
+                      option.value === "drill" ? (drillDurations[0] ?? 10) : 45,
+                    );
                   }}
                 />
                 {option.label}
@@ -191,6 +205,31 @@ export function SetupForm({
             ))}
           </div>
         </fieldset>
+
+        {mode === "drill" ? (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="text-sm font-medium">Drill focus</legend>
+            <div className="flex flex-wrap gap-3">
+              {DRILL_FOCUSES.map((option) => (
+                <label
+                  key={option.value}
+                  className="flex items-center gap-2 text-sm"
+                >
+                  <input
+                    type="radio"
+                    name="focus"
+                    value={option.value}
+                    checked={focus === option.value}
+                    onChange={() => {
+                      setFocus(option.value);
+                    }}
+                  />
+                  {option.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        ) : null}
 
         <fieldset className="flex flex-col gap-2">
           <legend className="text-sm font-medium">Input</legend>

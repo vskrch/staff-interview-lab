@@ -265,9 +265,16 @@ export async function assessSession(
     );
   }
   const events = deps.store.events(sessionId);
-  const schema = RUBRIC_SCHEMA(
-    deps.content.rubric.dimensions.map((dimension) => dimension.id),
+  const rubricIds = deps.content.rubric.dimensions.map(
+    (dimension) => dimension.id,
   );
+  const expectedDimensionIds =
+    state.config.mode === "drill" && state.config.focus
+      ? [state.config.focus, "communication"].filter((id) =>
+          rubricIds.includes(id),
+        )
+      : rubricIds;
+  const schema = RUBRIC_SCHEMA(expectedDimensionIds);
 
   let usage: Usage = { costUsd: 0 };
   const call = async (rejections: string[]): Promise<RawAssessment> => {
@@ -296,6 +303,7 @@ export async function assessSession(
       model: deps.model,
       rubricVersion: deps.content.rubric.version,
       calibrated: deps.content.rubric.calibrated,
+      ...(state.config.mode === "drill" ? { expectedDimensionIds } : {}),
     });
 
   let raw = await call([]);

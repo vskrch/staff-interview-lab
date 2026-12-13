@@ -829,3 +829,157 @@ describe("DELETE /api/sessions/:id", () => {
     }
   });
 });
+
+describe("drill session validation", () => {
+  function drillRequest(body: Record<string, unknown>): Request {
+    return jsonRequest("http://127.0.0.1:3000/api/sessions", "POST", {
+      cardId: "webhook-delivery",
+      level: "senior",
+      input: "text",
+      clientId: CLIENT,
+      ...body,
+    });
+  }
+
+  it("rejects a drill without a focus", async () => {
+    const h = install();
+    try {
+      const response = await createSession(
+        drillRequest({ mode: "drill", durationMin: 10 }),
+      );
+      expect(response.status).toBe(400);
+      const body = (await response.json()) as {
+        error: string;
+        message: string;
+      };
+      expect(body.error).toBe("invalid_request");
+      expect(body.message).toContain("focus");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("rejects a drill duration outside drill.durations", async () => {
+    const h = install();
+    try {
+      const response = await createSession(
+        drillRequest({ mode: "drill", focus: "sizing", durationMin: 45 }),
+      );
+      expect(response.status).toBe(400);
+      const body = (await response.json()) as { message: string };
+      expect(body.message).toContain("durationMin");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("rejects a focus outside drill mode", async () => {
+    const h = install();
+    try {
+      const response = await createSession(
+        drillRequest({ mode: "interview", focus: "sizing", durationMin: 45 }),
+      );
+      expect(response.status).toBe(400);
+      const body = (await response.json()) as { message: string };
+      expect(body.message).toContain("focus is only allowed in drill mode");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("starts a valid drill in its focus phase", async () => {
+    const h = install();
+    try {
+      const response = await createSession(
+        drillRequest({ mode: "drill", focus: "sizing", durationMin: 10 }),
+      );
+      expect(response.status).toBe(201);
+      const body = (await response.json()) as { sessionId: string };
+      const state = h.store.state(body.sessionId);
+      expect(state.phase).toBe("estimation");
+      expect(state.config.focus).toBe("sizing");
+      expect(
+        h.store
+          .events(body.sessionId)
+          .some((event) => event.type === "phase_changed"),
+      ).toBe(true);
+    } finally {
+      h.cleanup();
+    }
+  });
+});
+
+describe("drill assessment", () => {
+  it("scores exactly the focus dimension and communication", async () => {
+    const h = install();
+    try {
+      const created = await createSession(
+        jsonRequest("http://127.0.0.1:3000/api/sessions", "POST", {
+          cardId: "webhook-delivery",
+          level: "senior",
+          durationMin: 10,
+          input: "text",
+          mode: "drill",
+          focus: "sizing",
+          clientId: CLIENT,
+        }),
+      );
+      expect(created.status).toBe(201);
+      const { sessionId } = (await created.json()) as { sessionId: string };
+
+      await appendEvent(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/events`,
+          "POST",
+          {
+            clientId: CLIENT,
+            eventId: "77777777-7777-4777-8777-777777777777",
+            type: "candidate_turn",
+            payload: {
+              text: "At 50 million events a day the peak is about 1200 per second.",
+              source: "text",
+              startedAt: h.clock.now().toISOString(),
+              endedAt: h.clock.now().toISOString(),
+            },
+          },
+        ),
+        params(sessionId),
+      );
+      await appendEvent(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/events`,
+          "POST",
+          {
+            clientId: CLIENT,
+            eventId: "88888888-8888-4888-8888-888888888888",
+            type: "ended",
+            payload: { reason: "candidate" },
+          },
+        ),
+        params(sessionId),
+      );
+
+      const response = await assess(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/assessment`,
+          "POST",
+          { clientId: CLIENT },
+        ),
+        params(sessionId),
+      );
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as {
+        assessment: {
+          dimensions: { dimensionId: string }[];
+          overall: number | null;
+        };
+      };
+      expect(
+        body.assessment.dimensions.map((d) => d.dimensionId).sort(),
+      ).toEqual(["communication", "sizing"]);
+      expect(body.assessment.overall).toBeNull();
+    } finally {
+      h.cleanup();
+    }
+  });
+});

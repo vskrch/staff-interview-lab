@@ -1,0 +1,52 @@
+{
+  "id": "sizing-drill",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 10,
+  "mode": "drill",
+  "focus": "sizing",
+  "steps": [
+    {
+      "at": "00:01",
+      "candidate": "I would start with events per second and the peak multiplier."
+    },
+    {
+      "at": "00:02",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "What peak-to-average ratio would you size for?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "capacity"
+      },
+      "expect": { "gate": "turn", "interviewer": true, "brainCalls": 1 }
+    },
+    {
+      "at": "08:59",
+      "candidate": "At peak I would keep the queue depth bounded."
+    },
+    {
+      "at": "09:00",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "What happens to the queue when the bound is reached?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "overload"
+      },
+      "expect": { "gate": "turn", "interviewer": true, "brainCalls": 2 }
+    },
+    {
+      "at": "10:01",
+      "turn": {},
+      "expect": { "gate": "hold", "interviewer": true, "brainCalls": 2 }
+    }
+  ],
+  "end": {
+    "counts": { "phase_changed": 2, "ended": 1 },
+    "ended": "time",
+    "state": { "phase": "wrap_up", "endedReason": "time" }
+  }
+}

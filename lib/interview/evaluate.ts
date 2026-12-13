@@ -180,6 +180,8 @@ export function validateAssessment(input: {
   model: string;
   rubricVersion: string;
   calibrated: boolean;
+  /** Drill sessions score only the focus dimension and communication. */
+  expectedDimensionIds?: readonly string[];
 }): ValidatedAssessment {
   const parsed = rawAssessmentSchema.safeParse(input.raw);
   if (!parsed.success) {
@@ -191,7 +193,8 @@ export function validateAssessment(input: {
     );
   }
   const raw = parsed.data;
-  const expected = input.rubric.dimensions.map((d) => d.id);
+  const expected =
+    input.expectedDimensionIds ?? input.rubric.dimensions.map((d) => d.id);
   const seen = new Set<string>();
   const identityReasons: string[] = [];
   for (const dimension of raw.dimensions) {
@@ -251,13 +254,13 @@ export function validateAssessment(input: {
     scores[dimension.dimensionId] = dimension.score;
   }
   for (const dimension of input.rubric.dimensions) {
-    weights[dimension.id] = dimension.weight;
+    if (expected.includes(dimension.id))
+      weights[dimension.id] = dimension.weight;
   }
-  const { coveragePct, overall } = aggregate(
-    scores,
-    weights,
-    input.rubric.minCoveragePct,
-  );
+  const aggregated = aggregate(scores, weights, input.rubric.minCoveragePct);
+  const coveragePct = aggregated.coveragePct;
+  // A drill reports its two dimension scores only; SPEC §16.3 has no overall.
+  const overall = input.expectedDimensionIds ? null : aggregated.overall;
 
   return {
     assessment: {

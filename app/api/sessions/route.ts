@@ -41,7 +41,19 @@ export async function POST(request: Request): Promise<Response> {
       sessionStartedEventId: startedEventId,
       focus: parsed.config.focus,
     });
-    await store.create(parsed.config, opening, { startedEventId });
+    const started = await store.create(parsed.config, opening, {
+      startedEventId,
+    });
+    if (parsed.config.mode === "drill" && parsed.config.focus) {
+      const phase = content.policy.drill.phaseFor[parsed.config.focus];
+      if (phase !== undefined && phase !== started.phase) {
+        await store.append(parsed.config.sessionId, {
+          type: "phase_changed",
+          payload: { from: started.phase, to: phase, reason: "decision" },
+          origin: "server",
+        });
+      }
+    }
     return json(
       { sessionId: parsed.config.sessionId, publicCard: parsed.card },
       201,

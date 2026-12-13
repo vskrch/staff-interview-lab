@@ -259,6 +259,55 @@ describe("evidence validation", () => {
   });
 });
 
+describe("drill dimension set", () => {
+  const focus = "sizing";
+  const two = {
+    dimensions: [
+      dimension(focus, 2, [
+        { eventId: candidate.eventId, quote: "idempotent receiver" },
+      ]),
+      dimension("communication", 2, [
+        { eventId: candidate.eventId, quote: "idempotent receiver" },
+      ]),
+    ],
+    contradictions: [],
+    summary: "A focused sizing drill.",
+  };
+
+  it("accepts exactly the focus dimension and communication", () => {
+    const result = validateAssessment({
+      raw: two,
+      rubric,
+      policy,
+      events,
+      model: "m",
+      rubricVersion: rubric.version,
+      calibrated: false,
+      expectedDimensionIds: [focus, "communication"],
+    });
+    expect(result.assessment.dimensions.map((d) => d.dimensionId)).toEqual([
+      focus,
+      "communication",
+    ]);
+    expect(result.assessment.overall).toBeNull();
+  });
+
+  it("rejects a full-rubric answer in a drill", () => {
+    expect(() =>
+      validateAssessment({
+        raw: raw(),
+        rubric,
+        policy,
+        events,
+        model: "m",
+        rubricVersion: rubric.version,
+        calibrated: false,
+        expectedDimensionIds: [focus, "communication"],
+      }),
+    ).toThrow(AssessmentSchemaError);
+  });
+});
+
 describe("contradictions and aggregation", () => {
   it("drops contradictions citing unknown events", () => {
     const result = validate();

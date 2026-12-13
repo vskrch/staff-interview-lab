@@ -1,0 +1,46 @@
+{
+  "id": "drill-transition-rejected",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 10,
+  "mode": "drill",
+  "focus": "api_data",
+  "steps": [
+    {
+      "at": "00:01",
+      "candidate": "The main operations are create, read and acknowledge."
+    },
+    {
+      "at": "00:02",
+      "turn": {},
+      "mock": {
+        "action": "transition",
+        "utterance": "Let us move on to the deep dive.",
+        "phase": "deep_dive",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "time_management"
+      },
+      "expect": {
+        "gate": "turn",
+        "interviewer": true,
+        "rejected": ["phase:drill:deep_dive"]
+      }
+    },
+    {
+      "mock": {
+        "action": "transition",
+        "utterance": "Time to wrap up. What would you change?",
+        "phase": "wrap_up",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "time_management"
+      },
+      "expect": { "gate": "turn", "interviewer": true, "brainCalls": 2 }
+    }
+  ],
+  "end": {
+    "counts": { "decision_rejected": 1, "phase_changed": 2 },
+    "state": { "phase": "wrap_up" }
+  }
+}

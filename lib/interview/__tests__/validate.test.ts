@@ -225,6 +225,59 @@ describe("validateDecision rule 4: phases", () => {
     });
     expect(result.ok).toBe(true);
   });
+
+  it("rejects any drill transition other than wrap_up", () => {
+    const drillState = {
+      ...makeState(),
+      phase: "estimation" as const,
+      config: {
+        ...makeState().config,
+        mode: "drill" as const,
+        focus: "sizing" as const,
+        durationMin: 10,
+      },
+    };
+    const result = validateDecision({
+      raw: {
+        ...baseDecision,
+        action: "transition",
+        phase: "api_data",
+      },
+      state: drillState,
+      card,
+      policy,
+      events: [started, candidate],
+      gate: "turn",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reasons).toContain("phase:drill:api_data");
+  });
+
+  it("accepts a drill transition to wrap_up", () => {
+    const drillState = {
+      ...makeState(),
+      phase: "estimation" as const,
+      config: {
+        ...makeState().config,
+        mode: "drill" as const,
+        focus: "sizing" as const,
+        durationMin: 10,
+      },
+    };
+    const result = validateDecision({
+      raw: {
+        ...baseDecision,
+        action: "transition",
+        phase: "wrap_up",
+      },
+      state: drillState,
+      card,
+      policy,
+      events: [started, candidate],
+      gate: "turn",
+    });
+    expect(result.ok).toBe(true);
+  });
 });
 
 describe("validateDecision rule 5: check-in", () => {
