@@ -2,14 +2,59 @@
 
 A local, single-user mock interview app for system design. An AI interviewer talks with you by voice or text while you draw on a whiteboard, and every debrief score has to quote what you actually said. Nothing leaves your machine except calls to the model provider: there is no analytics or telemetry.
 
-**Status:** specified, not yet built. This repository is a kit that an autonomous coding agent builds the app from. The agent follows [AGENTS.md](AGENTS.md). This README is for you, the person who runs the agent and answers its questions.
+**Status:** built. P0 (T1–T15) is complete; P1 is in progress. All tests run on
+mocks, so the quick start needs no API key.
+
+## Quick start (no key)
+
+```sh
+cp .env.example .env.local      # PROVIDER_MODE=mock by default
+npm ci
+npm run dev                     # http://127.0.0.1:3000
+```
+
+Open the page, pick a card, and start. The header shows a **Mock provider**
+badge: the interviewer, whiteboard observer and evaluator are deterministic
+stubs, and nothing leaves the machine. Copy `.env.example`, set
+`PROVIDER_MODE=live`, `OPENAI_API_KEY`, `DECISION_MODEL` and `EVALUATOR_MODEL`
+for real providers.
+
+```sh
+npm run verify                  # typecheck, lint, format, tests, oracle, build, scanners, e2e
+npm test                        # Jest only
+npm run e2e                     # Playwright on mocks (Chromium, plus text flows on Firefox and WebKit)
+npm run bench                   # scripted cases on the configured providers; live runs need PAID_TESTS_BUDGET_USD
+npm run smoke:voice             # paid 2-minute live voice smoke; refuses when PAID_TESTS_BUDGET_USD=0
+npm run release:capabilities    # regenerate the matrix in docs/RELEASE_REPORT.md
+```
+
+## Configuration
+
+All configuration is server-side environment, documented in
+[`.env.example`](.env.example): `PROVIDER_MODE` (`mock` or `live`), the optional
+`OPENAI_API_KEY` (required in live mode), `DECISION_MODEL`, `EVALUATOR_MODEL`,
+`TRANSCRIBE_MODEL`, `TTS_MODEL`, `SESSION_BUDGET_USD`, `DAILY_BUDGET_USD` and
+`PAID_TESTS_BUDGET_USD`. An invalid value stops startup and names the variable;
+a missing live key names both fixes. Secrets belong in `.env.local` only, never
+in a `NEXT_PUBLIC_` variable.
+
+## Privacy and limits
+
+- Local and single-user: the server binds `127.0.0.1`, sessions live as JSONL in
+  `data/`, and Delete removes those files. No analytics, telemetry or remote
+  assets; the only outbound calls are the configured provider origins, enforced
+  by CSP, the egress guard and the bundle scanner.
+- Voice runs on Chromium; Firefox and WebKit are text-only (TD-14). Audio is not
+  recorded; transcripts and diagrams are stored until you delete the session.
+- Scores are practice feedback from an uncalibrated rubric until gate H4. Voice
+  latency, semantic-leak and cost targets need the human gates H1 and H2.
 
 ## Before you start
 
 - Node 26, Python 3, git, and Chrome (Chrome only for the voice gate).
 - No API key until gate H2: every test and every ticket runs on mock providers.
 
-## Start the loop
+## Start the build loop
 
 Open a coding-agent session at the repository root and give it one instruction:
 

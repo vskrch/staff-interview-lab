@@ -271,4 +271,31 @@ describe("middleware", () => {
     );
     expect(response?.headers.get("x-frame-options")).toBe("DENY");
   });
+
+  it("allows only self and the provider origins in the CSP", () => {
+    const response = middleware(
+      request({ pathname: "/api/sessions", host: "127.0.0.1:3000" }),
+    );
+    const csp = response?.headers.get("content-security-policy") ?? "";
+    const directive = (name: string): string[] => {
+      const found = csp
+        .split(";")
+        .map((part) => part.trim())
+        .find((part) => part.startsWith(`${name} `));
+      return found ? found.split(/\s+/).slice(1) : [];
+    };
+    expect(directive("font-src")).toEqual(["'self'"]);
+    const script = directive("script-src");
+    expect(script[0]).toBe("'self'");
+    expect(script.filter((token) => token.startsWith("'nonce-"))).toHaveLength(
+      1,
+    );
+    expect(script.filter((token) => token.startsWith("http"))).toEqual([]);
+    expect(script.filter((token) => token.startsWith("'strict"))).toEqual([
+      "'strict-dynamic'",
+    ]);
+    const connect = directive("connect-src");
+    expect(connect[0]).toBe("'self'");
+    expect(connect.slice(1).sort()).toEqual(["https://api.openai.com"]);
+  });
 });
