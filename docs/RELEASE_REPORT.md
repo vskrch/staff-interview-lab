@@ -8,7 +8,7 @@ capability matrix below is written by `npm run release:capabilities` from
 
 | Item | Status | Evidence |
 |---|---|---|
-| 1. Fresh clone `npm ci && npm run verify` is green; the quick start serves on 127.0.0.1:3000 | Verified | Fresh clone run recorded in PROGRESS.md (T15); verify also enforces the build and egress guard |
+| 1. Fresh clone `npm ci && npm run verify` is green; the quick start serves on 127.0.0.1:3000 | Verified | `/tmp/lab-fresh` clone: `npm ci` and `npm run verify` exit 0 in 76.2 s; `npm run dev` shows the Mock provider badge with no key and no page errors |
 | 2. T1–T15 done or waiting only on a human gate | Verified | PROGRESS.md rows; H1/H2/H5 open, H3 non-blocking, H4 after P0 |
 | 3. Playwright on mocks: setup → text interview with whiteboard → end → debrief → export → delete | Verified | `the P0 journey` e2e, 1 test |
 | 4. A 60-minute fake-clock session ends on time; replaying its ledger reproduces equal state | Verified | `store`/`fold` tests: 20-seed reload equivalence and the 30/45/60 wrap-up cases |
@@ -32,7 +32,7 @@ capability matrix below is written by `npm run release:capabilities` from
 
 ## Verification
 
-- `npm run verify`: green in 73.1 s (T15 run; limit 10 minutes).
+- `npm run verify`: green in 74.5 s on the main tree and 76.2 s on a fresh clone (T15; limit 10 minutes).
 - Jest: 533 tests, 37 suites, 16 snapshots.
 - Playwright: 10 tests: 8 Chromium (mocks) plus the text flow on Firefox and WebKit.
 - Coverage: all files 95.24% lines / 87.08% branches; `lib/interview` 96.27/90.19 (threshold 95/90); `lib/providers` 91.69/72.41.
