@@ -1,0 +1,11 @@
+node_modules
+.next
+coverage
+playwright-report
+test-results
+data
+public/excalidraw-assets
+package-lock.json
+docs
+content
+*.md

@@ -6,7 +6,7 @@ describe("cn (class name utility)", () => {
   });
 
   it("handles conditional classes", () => {
-    expect(cn("base", false && "hidden", "visible")).toBe("base visible");
+    expect(cn("base", undefined, "visible")).toBe("base visible");
   });
 
   it("merges Tailwind conflicts (last wins)", () => {

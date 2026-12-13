@@ -1,15 +1,25 @@
-import type { Config } from "jest";
 import nextJest from "next/jest.js";
 
 const createJestConfig = nextJest({
   dir: "./",
 });
 
-const config: Config = {
+const config = {
   setupFilesAfterEnv: ["<rootDir>/jest.setup.ts"],
   testEnvironment: "jsdom",
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/$1",
+  },
+  coverageProvider: "v8",
+  collectCoverageFrom: [
+    "lib/interview/**/*.ts",
+    "lib/providers/**/*.ts",
+    "app/api/**/*.ts",
+    "!**/*.d.ts",
+  ],
+  coverageThreshold: {
+    global: {},
+    "./lib/interview/": { lines: 95, branches: 90 },
   },
 };
 
