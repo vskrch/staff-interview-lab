@@ -1,0 +1,57 @@
+/**
+ * PCM helpers shared by the voice client (SPEC §9).
+ *
+ * The browser player lives elsewhere: this module never imports Web Audio, so it
+ * stays usable from tests and from the Ears/Mouth scheduling code.
+ */
+
+/** A played chunk on the session's monotonic audio clock. */
+export interface PcmChunk {
+  startMs: number;
+  endMs: number;
+}
+
+/**
+ * Lay out chunks back to back on a monotonic timeline.
+ *
+ * Boundaries accumulate as exact floats and are rounded once each, so a chunk's
+ * start equals the previous chunk's end (no gap, no overlap) while the overall
+ * total stays within a millisecond of the exact sum.
+ */
+export function scheduleChunks(
+  chunkDurationsMs: readonly number[],
+): PcmChunk[] {
+  const chunks: PcmChunk[] = [];
+  let cursorMs = 0;
+  for (const durationMs of chunkDurationsMs) {
+    const startMs = Math.round(cursorMs);
+    cursorMs += durationMs;
+    const endMs = Math.round(cursorMs);
+    chunks.push({ startMs, endMs });
+  }
+  return chunks;
+}
+
+/** Total audio length of the chunks, in milliseconds. */
+export function totalDurationMs(chunks: readonly PcmChunk[]): number {
+  let total = 0;
+  for (const chunk of chunks) total += chunk.endMs - chunk.startMs;
+  return total;
+}
+
+/**
+ * Convert little-endian signed 16-bit PCM to float samples in [-1, 1].
+ *
+ * Divide by 32768 so -32768 maps to exactly -1 and 32767 stays below 1; a
+ * trailing odd byte is ignored.
+ */
+export function pcm16ToFloat32(buffer: ArrayBuffer): Float32Array {
+  const sampleCount = Math.floor(buffer.byteLength / 2);
+  const view = new DataView(buffer);
+  const samples = new Float32Array(sampleCount);
+  for (let i = 0; i < sampleCount; i += 1) {
+    const value = view.getInt16(i * 2, true) / 32768;
+    samples[i] = Math.max(-1, Math.min(1, value));
+  }
+  return samples;
+}

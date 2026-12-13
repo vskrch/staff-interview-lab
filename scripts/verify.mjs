@@ -66,10 +66,22 @@ run("client bundle secret scan", "node", [
 run("annotation check", "node", ["scripts/check-annotations.mjs"]);
 
 if (existsSync(join(root, "playwright.config.ts"))) {
+  const e2eDir = mkdtempSync(join(tmpdir(), "egress-e2e-"));
+  const e2eLog = join(e2eDir, "egress.log");
   run("playwright e2e", "npx", ["playwright", "test"], {
     NODE_OPTIONS: `--require=${join(root, "scripts", "deny-egress.cjs")}`,
-    EGRESS_LOG: join(egressDir, "e2e.log"),
+    EGRESS_LOG: e2eLog,
   });
+  const logged = existsSync(e2eLog) ? readFileSync(e2eLog, "utf8").trim() : "";
+  if (logged !== "") {
+    process.stderr.write(
+      `\n✗ e2e server made outbound connections:\n${logged}\n`,
+    );
+    rmSync(e2eDir, { recursive: true, force: true });
+    process.exit(1);
+  }
+  rmSync(e2eDir, { recursive: true, force: true });
+  process.stdout.write("✓ e2e server: no outbound connections\n");
 } else {
   process.stdout.write("\n• playwright e2e: not configured yet (T8)\n");
 }

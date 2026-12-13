@@ -1,0 +1,414 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card } from "@/components/ui/card";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import {
+  appendEvent,
+  fetchSession,
+  runTurn,
+  type LedgerEvent,
+  type SessionView,
+} from "@/lib/client/api";
+
+interface Entry {
+  eventId: string;
+  speaker: "candidate" | "interviewer";
+  text: string;
+  kind: "turn" | "hint";
+}
+
+function textOf(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function transcriptOf(events: LedgerEvent[]): Entry[] {
+  const out: Entry[] = [];
+  for (const event of events) {
+    if (event.type === "candidate_turn") {
+      out.push({
+        eventId: event.eventId,
+        speaker: "candidate",
+        text: textOf(event.payload.text),
+        kind: "turn",
+      });
+    } else if (event.type === "interviewer_turn") {
+      const decision = event.payload.decision as
+        { utterance?: string } | undefined;
+      out.push({
+        eventId: event.eventId,
+        speaker: "interviewer",
+        text: textOf(decision?.utterance),
+        kind: "turn",
+      });
+    } else if (event.type === "hint_given") {
+      out.push({
+        eventId: event.eventId,
+        speaker: "interviewer",
+        text: textOf(event.payload.text),
+        kind: "hint",
+      });
+    }
+  }
+  return out;
+}
+
+function clock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const minutes = String(Math.floor(total / 60)).padStart(2, "0");
+  const seconds = String(total % 60).padStart(2, "0");
+  return `${minutes}:${seconds}`;
+}
+
+export function InterviewClient({ sessionId }: { sessionId: string }) {
+  const router = useRouter();
+  const [view, setView] = useState<SessionView | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const [notice, setNotice] = useState<string | null>(null);
+  const busyRef = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const next = await fetchSession(sessionId);
+      setView(next);
+      setError(null);
+      return next;
+    } catch (cause) {
+      if (cause instanceof Error && "status" in cause && cause.status === 409) {
+        setNotice("This session is open in another tab.");
+      } else {
+        setError(
+          cause instanceof Error ? cause.message : "Cannot load the session",
+        );
+      }
+      return null;
+    }
+  }, [sessionId]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, []);
+
+  const status = view?.state.status ?? "active";
+
+  const tick = useCallback(async () => {
+    if (busyRef.current || !view || view.state.status !== "active") return;
+    busyRef.current = true;
+    try {
+      await runTurn(sessionId, {});
+      await refresh();
+    } catch {
+      // The next tick retries; the gate keeps running.
+    } finally {
+      busyRef.current = false;
+    }
+  }, [refresh, sessionId, view]);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      void tick();
+    }, 1500);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [tick]);
+
+  async function appendWithRetry(
+    type: string,
+    payload: unknown,
+    eventId = crypto.randomUUID(),
+  ) {
+    if (!view) return;
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      const latest = attempt === 0 ? view : await refresh();
+      if (!latest) return;
+      try {
+        await appendEvent(sessionId, {
+          eventId,
+          expectedVersion: latest.state.version,
+          type,
+          payload,
+        });
+        await refresh();
+        return;
+      } catch (cause) {
+        const conflict =
+          cause instanceof Error && "status" in cause && cause.status === 409;
+        if (!conflict || attempt === 3) throw cause;
+      }
+    }
+  }
+
+  async function send() {
+    const text = draft.trim();
+    if (text === "" || busy || !view) return;
+    setBusy(true);
+    try {
+      await appendWithRetry("candidate_turn", {
+        text,
+        source: "text",
+        startedAt: new Date().toISOString(),
+        endedAt: new Date().toISOString(),
+      });
+      setDraft("");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not send");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function pause() {
+    setBusy(true);
+    try {
+      await appendWithRetry("paused", { reason: "candidate" });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not pause");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resume() {
+    setBusy(true);
+    try {
+      await appendWithRetry("resumed", {});
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not resume");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function end() {
+    setBusy(true);
+    try {
+      await appendWithRetry("ended", { reason: "candidate" });
+      router.push(`/sessions/${sessionId}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not end");
+      setBusy(false);
+    }
+  }
+
+  async function askForQuestion() {
+    if (!view) return;
+    setBusy(true);
+    try {
+      await runTurn(sessionId, { explicitRequest: true });
+      await refresh();
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Could not reach the interviewer",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const entries = useMemo(
+    () => (view ? transcriptOf(view.events) : []),
+    [view],
+  );
+
+  const elapsed =
+    view === null
+      ? 0
+      : view.state.activeElapsedMs +
+        (view.state.status === "active"
+          ? Math.max(0, now - Date.parse(view.state.lastEventAt))
+          : 0);
+
+  if (error && view === null) {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-xl items-center px-6">
+        <Card className="w-full p-6">
+          <h1 className="text-xl font-semibold">Session unavailable</h1>
+          <p role="alert" className="mt-2 text-sm text-destructive">
+            {error}
+          </p>
+          <Button className="mt-4" onClick={() => void refresh()}>
+            Retry
+          </Button>
+        </Card>
+      </main>
+    );
+  }
+
+  return (
+    <main className="flex min-h-screen flex-col">
+      <header className="flex flex-wrap items-center gap-3 border-b px-4 py-2">
+        <span className="font-semibold">Staff Interview Lab</span>
+        {view?.providerMode === "mock" ? <Badge>Mock provider</Badge> : null}
+        <span className="ml-auto font-mono text-sm" aria-label="Active time">
+          {clock(elapsed)}
+        </span>
+        <Badge variant={status === "active" ? "default" : "secondary"}>
+          {status}
+        </Badge>
+        {status === "active" ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void pause()}
+            disabled={busy}
+          >
+            Pause
+          </Button>
+        ) : null}
+        {status === "paused" ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void resume()}
+            disabled={busy}
+          >
+            Resume
+          </Button>
+        ) : null}
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void askForQuestion()}
+          disabled={busy || status !== "active"}
+        >
+          Ready for a question
+        </Button>
+        <AlertDialog>
+          <AlertDialogTrigger asChild>
+            <Button
+              variant="destructive"
+              size="sm"
+              disabled={busy || status === "ended"}
+            >
+              End
+            </Button>
+          </AlertDialogTrigger>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>End this session?</AlertDialogTitle>
+              <AlertDialogDescription>
+                The transcript and debrief stay on this machine until you delete
+                them.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep going</AlertDialogCancel>
+              <AlertDialogAction onClick={() => void end()}>
+                End session
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </header>
+
+      <div className="grid flex-1 gap-4 p-4 lg:grid-cols-[1fr_24rem]">
+        <section
+          aria-label="Whiteboard"
+          className="flex min-h-[24rem] items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground"
+        >
+          The whiteboard loads with your session.
+        </section>
+
+        <aside className="flex min-h-0 flex-col gap-3">
+          {notice ? (
+            <p
+              role="status"
+              className="rounded-md border border-amber-500/40 bg-amber-50 p-2 text-sm"
+            >
+              {notice}
+            </p>
+          ) : null}
+          {error ? (
+            <p
+              role="alert"
+              className="rounded-md border border-destructive/40 p-2 text-sm text-destructive"
+            >
+              {error}
+            </p>
+          ) : null}
+
+          <div
+            aria-live="polite"
+            aria-label="Transcript"
+            className="flex-1 space-y-2 overflow-y-auto rounded-md border bg-card p-3"
+          >
+            {entries.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                The interview starts in a moment.
+              </p>
+            ) : (
+              entries.map((entry) => (
+                <p key={entry.eventId} className="text-sm">
+                  <span className="font-medium">
+                    {entry.speaker === "candidate" ? "You" : "Interviewer"}
+                    {entry.kind === "hint" ? " (hint)" : ""}:
+                  </span>{" "}
+                  <span
+                    className={entry.kind === "hint" ? "italic" : undefined}
+                  >
+                    {entry.text}
+                  </span>
+                </p>
+              ))
+            )}
+          </div>
+
+          <form
+            className="flex gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void send();
+            }}
+          >
+            <Input
+              ref={inputRef}
+              aria-label="Your answer"
+              placeholder="Type your answer"
+              value={draft}
+              onChange={(event) => {
+                setDraft(event.target.value);
+              }}
+              disabled={busy || status !== "active"}
+            />
+            <Button
+              type="submit"
+              disabled={busy || status !== "active" || draft.trim() === ""}
+            >
+              Send
+            </Button>
+          </form>
+        </aside>
+      </div>
+    </main>
+  );
+}

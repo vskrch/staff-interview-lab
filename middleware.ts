@@ -12,7 +12,7 @@
  *
  * `checkRequest` is pure so the rules can be tested without Next internals.
  */
-import type { NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
 export type DenialReason = "forbidden_host" | "forbidden_origin";
 
@@ -124,6 +124,26 @@ export function checkRequest({
   return null;
 }
 
+const PROVIDER_ORIGINS = "https://api.openai.com";
+
+/** SPEC §11: scripts, fonts and connections are limited to the app itself. */
+function contentSecurityPolicy(nonce: string): string {
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self'",
+    `connect-src 'self' ${PROVIDER_ORIGINS}`,
+    "media-src 'self' blob:",
+    "worker-src 'self' blob:",
+    "frame-ancestors 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "object-src 'none'",
+  ].join("; ");
+}
+
 export function middleware(request: NextRequest): Response | undefined {
   const denial = checkRequest({
     method: request.method,
@@ -132,8 +152,19 @@ export function middleware(request: NextRequest): Response | undefined {
     pathname: request.nextUrl.pathname,
   });
 
-  if (denial === null) return undefined;
-  return Response.json(denial.body, { status: denial.status });
+  if (denial !== null)
+    return Response.json(denial.body, { status: denial.status });
+
+  const nonce = crypto.randomUUID().replaceAll("-", "");
+  const csp = contentSecurityPolicy(nonce);
+  const requestHeaders = new Headers(request.headers);
+  requestHeaders.set("content-security-policy", csp);
+  requestHeaders.set("x-nonce", nonce);
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  response.headers.set("content-security-policy", csp);
+  response.headers.set("x-frame-options", "DENY");
+  response.headers.set("referrer-policy", "no-referrer");
+  return response;
 }
 
 export const config = {

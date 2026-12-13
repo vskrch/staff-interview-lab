@@ -253,16 +253,22 @@ describe("middleware", () => {
     });
   });
 
-  it("passes a same-origin API POST through", () => {
-    expect(
-      middleware(
-        request({
-          method: "POST",
-          host: "127.0.0.1:3000",
-          origin: "http://127.0.0.1:3000",
-          pathname: "/api/sessions",
-        }),
-      ),
-    ).toBeUndefined();
+  it("passes a same-origin API POST through with a CSP nonce", () => {
+    const response = middleware(
+      request({
+        method: "POST",
+        host: "127.0.0.1:3000",
+        origin: "http://127.0.0.1:3000",
+        pathname: "/api/sessions",
+      }),
+    );
+    expect(response?.status).toBe(200);
+    expect(response?.headers.get("content-security-policy")).toContain(
+      "script-src 'self' 'nonce-",
+    );
+    expect(response?.headers.get("content-security-policy")).toContain(
+      "font-src 'self'",
+    );
+    expect(response?.headers.get("x-frame-options")).toBe("DENY");
   });
 });

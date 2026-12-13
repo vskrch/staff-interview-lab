@@ -26,6 +26,8 @@ export function getRuntime(): Runtime {
   const content = loadContent();
   const env = loadEnv();
   const store = new LedgerStore({
+    // Test-only override so e2e never touches a real data/ directory.
+    dir: process.env.LAB_DATA_DIR,
     leaseS: content.policy.leaseS,
     recoveryPauseS: content.policy.recoveryPauseS,
   });
