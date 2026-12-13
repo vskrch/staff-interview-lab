@@ -40,6 +40,7 @@ Status values: `todo`, `doing`, `done`, `blocked: <reason>`, `gate: H<n>`.
 
 ## Decisions
 
+- Impeccable doctor: `docs/DESIGN.md` now opens with the canonical `design.md` sections (Overview, Colors, Typography, Layout, Shapes, Components, Do's and Don'ts) taken from `app/globals.css` and the components, with the kit's rationale sections kept verbatim below them; the doctor's `design-md-coverage` finding is clear. Declined `design-compact`: its proposal cuts 13,895 bytes to a 1,004-byte map and moves the rationale to `.impeccable/design-full.md`, but AGENTS.md names `docs/DESIGN.md` as the readable source for estimates, failure modes and trade-offs. The remaining `design-md-sprawl` finding is therefore accepted, not fixed; the doc is read on escalation, not every turn.
 - UI/voice pass: the mock brain cycles four validator-clean probes by candidate turn count, so a demo or screenshot cannot show the same question twice. The live provider prompt is unchanged.
 - T15 review: the [review] pass was done as a separate read of the T15 diff against PLAN's Accept list and SPEC §11/§14/§15 because child-agent capacity was exhausted earlier (free usage limit); no second model was available.
 - T15 dev CSP: `script-src` adds `'unsafe-eval'` only when `NODE_ENV=development` (Next's dev runtime needs it); the release test and production build assert the strict set, so the quick start can use `npm run dev` without a CSP page error.

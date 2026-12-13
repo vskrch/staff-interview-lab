@@ -1,6 +1,59 @@
-# Staff Interview Lab: design rationale
+# Staff Interview Lab: design and rationale
 
-Why the [SPEC](SPEC.md) is shaped the way it is: the estimates behind its numbers, how it fails, which alternatives lost, and what to revisit as it grows. The rules themselves live in the SPEC. When a rule there seems wrong, read the matching rationale here before escalating.
+This file is the visual contract for the interface and the reasoning behind the [SPEC](SPEC.md)'s numbers. The product rules live in the SPEC; the visual rules live here and are applied through the tokens in `app/globals.css`. When a SPEC rule seems wrong, read the matching rationale section before escalating.
+
+## Overview
+
+One user, one screen, one job: rehearse a system design interview in a room that behaves like the real one. The interface is an instrument, not a dashboard. Every screen has one primary action; the transcript is the spine of the interview room; the whiteboard is a tool surface that recedes until used; the debrief reads as a document, not a scoreboard. The tone is warm ink and paper with a single acid-lime signal light, so live state, primary action and focus share one colour and nothing else competes.
+
+## Colors
+
+| Token | Value | Role |
+|---|---|---|
+| `--background` | `#0b0d0a` | page ground, under two fixed radial washes (lime 8%, amber 5.5%) |
+| `--card`, `--popover` | `#131610`, `#171a14` | surfaces and overlays |
+| `--foreground` | `#f2efe4` | primary text |
+| `--muted-foreground` | `#a3a695` | meta text, labels, quiet rows |
+| `--primary` | `#d8ff5f` | signal: primary action, live dot, focus ring |
+| `--primary-foreground` | `#101307` | text on primary |
+| `--destructive` | `#ff6b6b` | errors and unrepaired contradictions |
+| `--border`, `--input` | `#2b3025`, `#1a1e16` | hairlines and fields |
+| `--chart-1…5` | lime, amber, blue, coral, lilac | scores, phases, diagnostics only |
+
+Measured on the background: foreground 16.95:1, muted 7.85:1, primary 17.09:1, destructive 7.03:1; primary-foreground on primary 16.44:1. All pass WCAG 2.2 AA for body text. Color never carries meaning alone: states also name themselves in text ("Unrepaired", "Assessment pending"), and focus is a 2px ring rather than a color change.
+
+## Typography
+
+System stacks only; the app loads no webfonts. `--font-display` is a serif (Iowan Old Style, Palatino, Georgia) used through `.font-display` with -0.02em tracking for h1/h2 and the setup and history heroes. `--font-sans` is the body face. `.label` is 11px mono, uppercase, 0.2em tracking, muted, for kickers and field captions.
+
+Scale in use: `text-xs` for metadata, `text-sm` for body and controls, `text-lg`/`text-2xl` for panel headings, `text-3xl` for section titles, and `text-4xl`/`text-5xl` only on the history hero. The setup hero uses `clamp(3rem, 6vw, 5.9rem)`. Prose panels keep lines under about 70 characters; the transcript is the exception and holds a 1.6 line-height.
+
+## Layout
+
+The shell is a single column inside horizontal padding that grows with the viewport: `px-5` on phones, `sm:px-8`, `lg:px-12` on setup. Setup is the widest surface at `max-w-[1480px]`, with a two-column split at `lg` (prose at `1fr`, the 610px call sheet). History is `max-w-5xl`; the debrief is `max-w-6xl` with prose at `max-w-2xl`; error and loading states centre at `max-w-xl`.
+
+The interview room fills the viewport: a 56px minimum header, then a grid that is one column below `lg` and `1fr / 400px` at `lg`, `1fr / 440px` at `xl`. The board takes the flexible column and the transcript the fixed aside, which scrolls independently. Spacing follows Tailwind's 4px scale, with 24px between room panels and 12px inside them.
+
+## Shapes
+
+`--radius` is 0.85rem. Buttons and badges are pills (`rounded-full`); cards and the whiteboard frame are `rounded-xl`/`2xl`; inputs are `rounded-lg`. Surfaces are `.surface` (card at 92% plus a 1px border), so layering reads without shadow. The only shadow is the primary button's low lime glow; depth otherwise comes from border and background steps, not elevation.
+
+## Components
+
+`components/ui/` holds the primitives: Button (default, destructive, outline, secondary, ghost, link; sizes sm to lg plus icon), Badge (default, secondary, destructive, outline), Alert, Card, Input, Progress, AlertDialog and Sonner. Buttons are 40px tall by default, 48px at `lg`, and at least 36px in the dense room controls; every interactive target is at least 36px square.
+
+Screen-level components compose them: `app/setup-form.tsx` (hero plus call sheet), `app/interview/[id]/interview-client.tsx` (header, board, transcript, composer), `whiteboard.tsx` (Excalidraw in a bounded frame), `app/sessions/[id]/debrief-client.tsx` (score sheet, evidence, diagnostics, transcript), `replay-client.tsx` and `app/sessions/page.tsx`. New screens reuse the primitives before adding classes.
+
+## Do's and Don'ts
+
+- Do use semantic tokens (`bg-card`, `text-muted-foreground`, `border-border`); never raw hex in a screen.
+- Do keep one primary action per screen; secondary actions are outline or ghost.
+- Do name every state in text, not only in colour, and keep `role="status"` or `aria-live="polite"` on anything that changes during a session.
+- Do keep focus visible as the 2px ring at 3px offset, and never remove it.
+- Don't load remote fonts, images or scripts; system stacks and local assets only (SPEC §11).
+- Don't animate data refreshes or the transcript; motion is reserved for live state, speech and entrances.
+- Don't shorten `prefers-reduced-motion`; remove the animation.
+- Don't add a second accent colour. Lime means live or primary, and nothing else.
 
 ## 1. Assumptions
 

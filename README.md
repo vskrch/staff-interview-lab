@@ -92,7 +92,7 @@ The rubric is intentionally **uncalibrated** until human gate H4: the debrief sa
 npm run verify
 ```
 
-The last run on this tree: **green in 86.3 s**.
+The last run on this tree: **green in 89.0 s**.
 
 - Typecheck, ESLint and Prettier check.
 - Jest: **577 tests, 44 suites, 20 snapshots**.
