@@ -43,13 +43,12 @@ from [`lib/providers/capabilities.ts`](../lib/providers/capabilities.ts).
 
 ## Verification
 
-- `npm run verify`: green in 86.5 s on the main tree (limit 10 minutes); the
+- `npm run verify`: green in 85.6 s on the main tree (limit 10 minutes); the
   P0 fresh-clone run was green in 76.2 s.
-- Jest: 564 tests, 41 suites, 20 snapshots.
-- Playwright: 14 tests: 10 Chromium (mocks), 2 Firefox and 2 WebKit, covering
-  the P0 text flow and the P1 guided/replay/drill text flow.
-- Coverage: all files 95.37% lines / 87.60% branches; `lib/interview` 96.48/90.71
-  (threshold 95/90); `lib/providers` 91.56/72.63.
+- Jest: 568 tests, 42 suites, 20 snapshots.
+- Playwright: 15 tests: 11 Chromium (mocks), 2 Firefox and 2 WebKit,
+  covering the P0 text flow and the P1 guided/replay/drill text flow.
+- Coverage thresholds hold: `lib/interview` 95% lines / 90% branches.
 - Scripted cases: 19, all passing.
 - Python oracle: 5 tests.
 

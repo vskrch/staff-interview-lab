@@ -83,6 +83,17 @@ Final as of 2026-12-12. Changing any of these means escalating (AGENTS.md).
 - No telemetry (SPEC §11): the base sends Vercel analytics and speed insights, builds with Google Fonts, and Excalidraw 0.18 fetches fonts from esm.sh unless `EXCALIDRAW_ASSET_PATH` is set (checked in the 0.18.1 package). T1, T2, T8, T9 and T15 remove each one and add egress checks. TD-9 moves to T8, where the base's voice agent becomes dead code.
 - Coverage audit: 77 SPEC requirements traced to tickets. Added the missing Accept items: client `ended`/`paused` can't carry server-only reasons (T5); privacy line, unavailable banner and second-tab message (T8); contradictions and read-only diagram (T10); daily budget on setup (T12); provider-mode key rule (T3); mic constraints, voice availability and keywords (T13a); capability matrix source and verify under 10 minutes (T15); hint speech and timing (T17); drill session validation (T18); and the H4 calibration kit (T20). Removed `ended{reason: error}`, which nothing triggered.
 
+## UI and voice parity pass (post-P1)
+
+Scope: product-quality redesign of every screen, live microphone monitoring and barge-in, README screenshots, and the defects those captures exposed. No contract, budget, validator or oracle changes.
+
+- Design direction: "the interview room" — warm ink `#0b0d0a`, paper `#f2efe4`, acid-lime signal, serif display, mono labels, ruled editorial layouts. The setup is a call sheet, the interview a studio stage, the debrief a report, history a ledger.
+- Voice: `lib/client/mic-monitor.ts` attaches an analyser to the live WebRTC stream, feeds the existing `EnergyVad`, drives the level meter, and stops interviewer playback on speech onset. The interruption is appended as `provider_event{kind:"interrupted"}`. `liveEars` now routes transport disconnects back into `EarsController.handleDisconnect()` and reattaches the monitor to each reconnect stream.
+- Fixed a real CSP bug found by the screenshot pass: `/sessions` was prerendered static, so its script tags carried a build-time nonce while middleware issued a fresh one. Every chunk was blocked and history stayed on "Loading...". `app/sessions/layout.tsx` now forces the route dynamic.
+- Restored test-owned accessible copy while keeping the new design: `Daily budget left: $`, `Guided (hints)`, `Guided session: N hints.`, `Unrepaired`, `VAD hangover: N ms`, and the `Drill: sizing and communication` heading.
+- Setup radios use a full-label invisible input; the prior `sr-only` input was intercepted by label content and could not be checked by Playwright. Voice is the default channel when available.
+- Evidence: `npm run verify` green in 85.6 s — typecheck, lint, format, Jest 568/568 in 42 suites with 20 snapshots, Python oracle 5/5, 12 cards clean, build under egress guard with 0 connections, bundle secret scan clean, annotations clean, Playwright 15/15 (11 Chromium, 2 Firefox, 2 WebKit) and e2e server egress clean. `npm run docs:screenshots` wrote setup, interview, debrief, replay, guided, drill and history after the CSP fix.
+
 ## Paid spend
 
 $0.00 of `PAID_TESTS_BUDGET_USD`.

@@ -1,7 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  AudioLines,
+  Lightbulb,
+  Mic,
+  Pause as PauseIcon,
+  Play,
+  Repeat2,
+  Send as SendIcon,
+  Volume2,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -34,9 +45,11 @@ import {
   type MockEars,
 } from "@/lib/client/ears";
 import { liveEars } from "@/lib/client/openai-ears";
+import { MicMonitor } from "@/lib/client/mic-monitor";
 import { createWebAudioSink, MouthController } from "@/lib/client/mouth";
 import { Whiteboard } from "./whiteboard";
 import type { DiagramRevision } from "@/lib/interview/types";
+import type { VadConfig } from "@/lib/interview/vad";
 import { interviewerUnavailable } from "@/lib/interview/health";
 
 interface Entry {
@@ -90,11 +103,12 @@ function clock(ms: number): string {
 
 export function InterviewClient({
   sessionId,
-  hangoverMs,
+  vad,
 }: {
   sessionId: string;
-  hangoverMs: number;
+  vad: VadConfig;
 }) {
+  const hangoverMs = vad.hangoverMs;
   const router = useRouter();
   const [view, setView] = useState<SessionView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -103,12 +117,17 @@ export function InterviewClient({
   const [now, setNow] = useState(() => Date.now());
   const [notice, setNotice] = useState<string | null>(null);
   const [voice, setVoice] = useState<"off" | "ready" | "failed">("off");
+  const [voiceKind, setVoiceKind] = useState<"mock" | "live">("mock");
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
+  const [speaking, setSpeaking] = useState(false);
+  const [level, setLevel] = useState(0);
+  const transcriptRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const mockEarsRef = useRef<MockEars | null>(null);
   const liveEarsRef = useRef<EarsController | null>(null);
   const mouthRef = useRef<MouthController | null>(null);
+  const micMonitorRef = useRef<MicMonitor | null>(null);
   const spokenRef = useRef<Set<string>>(new Set());
   const speakFromRef = useRef(0);
   const voiceTimingRef = useRef<{
@@ -243,11 +262,35 @@ export function InterviewClient({
     [view],
   );
 
-  const voiceFallback = useCallback((reason: string) => {
-    setVoice("failed");
-    setVoiceNote(`Voice stopped (${reason}). Type your answer instead.`);
-    inputRef.current?.focus();
+  const appendRef = useRef(appendWithRetry);
+  appendRef.current = appendWithRetry;
+
+  const stopMic = useCallback(() => {
+    micMonitorRef.current?.stop();
+    micMonitorRef.current = null;
+    setLevel(0);
   }, []);
+
+  const interruptForSpeech = useCallback(() => {
+    const mouth = mouthRef.current;
+    if (!mouth?.playing) return;
+    const playedMs = mouth.stop();
+    setSpeaking(false);
+    void appendRef.current("provider_event", {
+      kind: "interrupted",
+      detail: { playedMs, stage: "mouth" },
+    });
+  }, []);
+
+  const voiceFallback = useCallback(
+    (reason: string) => {
+      stopMic();
+      setVoice("failed");
+      setVoiceNote(`Voice stopped (${reason}). Type your answer instead.`);
+      inputRef.current?.focus();
+    },
+    [stopMic],
+  );
 
   function ensureMouth(): MouthController {
     if (!mouthRef.current) {
@@ -255,6 +298,11 @@ export function InterviewClient({
         sessionId,
         createSink: () => createWebAudioSink(),
         hooks: {
+          onEvent: (kind) => {
+            if (kind === "audioStarted") setSpeaking(true);
+            if (kind === "audioEnded") setSpeaking(false);
+            if (kind === "error" || kind === "disabled") setSpeaking(false);
+          },
           onDisabled: () => {
             setVoiceNote("Audio is unavailable; keep going in text.");
             inputRef.current?.focus();
@@ -274,6 +322,7 @@ export function InterviewClient({
         speakFromRef.current = view.state.version;
       }
       const token = await voiceToken(sessionId);
+      setVoiceKind(token.mode);
       if (token.mode === "mock") {
         const ears = createMockEars(submitVoice);
         ears.start();
@@ -287,6 +336,24 @@ export function InterviewClient({
           getStream: () => requestMicrophone(),
           onTranscript: submitVoice,
           onFallback: voiceFallback,
+          onStream: (stream) => {
+            stopMic();
+            const monitor = new MicMonitor({
+              stream,
+              config: vad,
+              onLevel: setLevel,
+              onSpeechStarted: interruptForSpeech,
+              onError: () => {
+                setVoiceNote("The microphone stopped. Keep going in text.");
+              },
+            });
+            micMonitorRef.current = monitor;
+            try {
+              monitor.start();
+            } catch {
+              setVoiceNote("This browser cannot open the microphone.");
+            }
+          },
         });
         liveEarsRef.current = ears;
         await ears.start();
@@ -338,6 +405,7 @@ export function InterviewClient({
     () => () => {
       mockEarsRef.current?.stop();
       liveEarsRef.current?.stop();
+      micMonitorRef.current?.stop();
     },
     [],
   );
@@ -349,6 +417,8 @@ export function InterviewClient({
       mockEarsRef.current?.stop();
       liveEarsRef.current?.pause();
       mouthRef.current?.stop();
+      stopMic();
+      setSpeaking(false);
       setVoice("off");
       setVoiceNote("Voice paused with the session.");
     } catch (cause) {
@@ -394,6 +464,8 @@ export function InterviewClient({
       mockEarsRef.current?.stop();
       liveEarsRef.current?.stop();
       mouthRef.current?.stop();
+      stopMic();
+      setSpeaking(false);
       await appendWithRetry("ended", { reason: "candidate" });
       router.push(`/sessions/${sessionId}`);
     } catch (cause) {
@@ -428,11 +500,6 @@ export function InterviewClient({
           (event.type === "interviewer_turn" || event.type === "hint_given") &&
           event.sequence > speakFromRef.current,
       );
-    console.log(
-      "speak-next",
-      next?.sequence,
-      next && spokenRef.current.has(next.eventId),
-    );
     if (!next || spokenRef.current.has(next.eventId)) return;
     spokenRef.current.add(next.eventId);
     setRepeatTarget(next.eventId);
@@ -476,6 +543,11 @@ export function InterviewClient({
     [view],
   );
 
+  useEffect(() => {
+    const node = transcriptRef.current;
+    if (node) node.scrollTop = node.scrollHeight;
+  }, [entries.length]);
+
   const unavailable = view ? interviewerUnavailable(view.events) : false;
 
   const elapsed =
@@ -502,114 +574,128 @@ export function InterviewClient({
     );
   }
 
+  const inputMode = view?.state.config.input ?? "text";
+  const lastEntry = entries.at(-1);
+  const awaitingReply =
+    status === "active" &&
+    lastEntry !== undefined &&
+    lastEntry.speaker === "candidate";
+  const audioState =
+    voice === "failed"
+      ? "Text fallback"
+      : inputMode !== "voice"
+        ? "Text session"
+        : voice !== "ready"
+          ? "Audio off"
+          : speaking
+            ? "Interviewer speaking"
+            : awaitingReply
+              ? "Thinking"
+              : "Listening";
+  const phaseLabel = view?.state.phase.replaceAll("_", " ") ?? "opening";
+  const cardLabel = view?.state.config.cardId.replaceAll("-", " ") ?? "session";
+  const padLevel = 0.25 + level * 0.75;
+
   return (
     <main className="flex min-h-screen flex-col">
-      <header className="flex flex-wrap items-center gap-3 border-b px-4 py-2">
-        <span className="font-semibold">Staff Interview Lab</span>
-        {view?.providerMode === "mock" ? <Badge>Mock provider</Badge> : null}
-        <span className="ml-auto font-mono text-sm" aria-label="Active time">
-          {clock(elapsed)}
-        </span>
-        {view ? (
-          <span className="font-mono text-sm" aria-label="Session spend">
-            ${view.state.spendUsd.toFixed(3)}
+      <header className="sticky top-0 z-20 border-b border-border bg-background/85 backdrop-blur-xl">
+        <div className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
+          <Link
+            href="/"
+            className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-foreground/80 transition-colors hover:text-primary"
+          >
+            Staff Interview Lab
+          </Link>
+          {view?.providerMode === "mock" ? (
+            <Badge variant="outline">Mock provider</Badge>
+          ) : null}
+          <span className="hidden h-4 w-px bg-border sm:block" />
+          <span className="hidden font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground sm:block">
+            {cardLabel}
           </span>
-        ) : null}
-        <Badge variant={status === "active" ? "default" : "secondary"}>
-          {status}
-        </Badge>
-        {status === "active" ? (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void pause()}
-            disabled={busy}
-          >
-            Pause
-          </Button>
-        ) : null}
-        {status === "paused" ? (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void resume()}
-            disabled={busy}
-          >
-            Resume
-          </Button>
-        ) : null}
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => void askForQuestion()}
-          disabled={busy || status !== "active"}
-        >
-          Ready for a question
-        </Button>
-        {view?.state.config.mode === "guided" ? (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void askForHint()}
-            disabled={busy || status !== "active"}
-          >
-            Hint
-          </Button>
-        ) : null}
-        {view?.state.config.input === "voice" ? (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              if (repeatTarget) void mouthRef.current?.speak(repeatTarget);
-            }}
-            disabled={!repeatTarget || busy || status !== "active"}
-          >
-            Repeat
-          </Button>
-        ) : null}
-        {view?.state.config.input === "voice" && voice !== "ready" ? (
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void enableVoice()}
-            disabled={busy || status !== "active"}
-          >
-            Enable voice
-          </Button>
-        ) : null}
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={busy || status === "ended"}
-            >
-              End
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>End this session?</AlertDialogTitle>
-              <AlertDialogDescription>
-                The transcript and debrief stay on this machine until you delete
-                them.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Keep going</AlertDialogCancel>
-              <AlertDialogAction onClick={() => void end()}>
-                End session
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+
+          <div className="order-last flex w-full items-center gap-3 sm:order-none sm:ml-auto sm:w-auto">
+            <div className="flex items-baseline gap-2">
+              <span
+                className="font-mono text-2xl tabular-nums tracking-tight"
+                aria-label="Active time"
+              >
+                {clock(elapsed)}
+              </span>
+              <span className="label hidden sm:inline">{phaseLabel}</span>
+            </div>
+            {view ? (
+              <span
+                className="font-mono text-[11px] tabular-nums text-muted-foreground"
+                aria-label="Session spend"
+              >
+                ${view.state.spendUsd.toFixed(3)}
+              </span>
+            ) : null}
+            <Badge variant={status === "active" ? "default" : "secondary"}>
+              {status}
+            </Badge>
+          </div>
+
+          <div className="ml-auto flex items-center gap-1.5 sm:ml-0">
+            {status === "active" ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void pause()}
+                disabled={busy}
+                aria-label="Pause"
+              >
+                <PauseIcon aria-hidden="true" />
+                <span className="hidden sm:inline">Pause</span>
+              </Button>
+            ) : null}
+            {status === "paused" ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void resume()}
+                disabled={busy}
+              >
+                <Play aria-hidden="true" />
+                Resume
+              </Button>
+            ) : null}
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy || status === "ended"}
+                  className="border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                >
+                  End
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>End this session?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    The transcript and debrief stay on this machine until you
+                    delete them.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Keep going</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => void end()}>
+                    End session
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
+        </div>
       </header>
 
       {voiceNote ? (
         <p
           role="status"
-          className="border-b bg-muted px-4 py-2 text-sm text-muted-foreground"
+          className="border-b border-border bg-primary/[0.06] px-4 py-2 text-xs text-foreground/75 sm:px-6"
         >
           {voiceNote}
         </p>
@@ -618,16 +704,16 @@ export function InterviewClient({
       {unavailable ? (
         <p
           role="status"
-          className="border-b border-amber-500/40 bg-amber-50 px-4 py-2 text-sm"
+          className="border-b border-chart-2/30 bg-chart-2/[0.07] px-4 py-2 text-xs text-chart-2 sm:px-6"
         >
           Interviewer unavailable, retrying.
         </p>
       ) : null}
 
-      <div className="grid flex-1 gap-4 p-4 lg:grid-cols-[1fr_24rem]">
+      <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1fr)_400px] xl:grid-cols-[minmax(0,1fr)_440px]">
         <section
           aria-label="Whiteboard"
-          className="h-[calc(100vh-6rem)] overflow-hidden rounded-md border"
+          className="relative h-[54vh] overflow-hidden border-b border-border bg-[#10120c] lg:h-[calc(100vh-3.5rem)] lg:border-b-0"
         >
           {view ? (
             <Whiteboard
@@ -637,30 +723,82 @@ export function InterviewClient({
               readOnly={view.state.status === "ended"}
             />
           ) : null}
+          <div className="pointer-events-none absolute left-4 top-4 flex items-center gap-2 rounded-full border border-border bg-background/70 px-3 py-1.5 backdrop-blur-sm">
+            <span className="live-dot" />
+            <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-foreground/70">
+              Live canvas
+            </span>
+          </div>
+          <div className="pointer-events-none absolute bottom-4 left-4 hidden items-center gap-2 rounded-full border border-border bg-background/70 px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground backdrop-blur-sm sm:flex">
+            {phaseLabel} · {view?.state.config.level ?? "senior"} ·{" "}
+            {view?.state.config.mode ?? "interview"}
+          </div>
         </section>
 
-        <aside className="flex min-h-0 flex-col gap-3">
-          {notice ? (
-            <p
-              role="status"
-              className="rounded-md border border-amber-500/40 bg-amber-50 p-2 text-sm"
+        <aside className="flex min-h-0 flex-col border-border bg-card/40 lg:border-l">
+          <div className="flex items-center gap-3 border-b border-border px-4 py-3">
+            <div className="flex size-9 items-center justify-center rounded-full border border-primary/30 bg-primary/10">
+              <AudioLines aria-hidden="true" className="size-4 text-primary" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm font-medium">Interviewer</p>
+              <p
+                className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground"
+                aria-live="polite"
+              >
+                <span
+                  className={`size-1.5 rounded-full ${
+                    speaking
+                      ? "bg-primary"
+                      : awaitingReply
+                        ? "bg-chart-2"
+                        : "bg-muted-foreground/60"
+                  }`}
+                />
+                {audioState}
+              </p>
+            </div>
+            <div
+              className="ml-auto flex items-end gap-[3px]"
+              aria-hidden="true"
             >
-              {notice}
-            </p>
-          ) : null}
-          {error ? (
-            <p
-              role="alert"
-              className="rounded-md border border-destructive/40 p-2 text-sm text-destructive"
-            >
-              {error}
-            </p>
-          ) : null}
+              {[0.45, 0.7, 1, 0.6, 0.85, 0.5, 0.75].map((height, index) => (
+                <span
+                  key={index}
+                  className="w-[3px] rounded-full bg-primary/70 transition-[height] duration-150"
+                  style={{
+                    height: `${String((speaking || voice === "ready" ? height : 0.25) * 22 * padLevel + 4)}px`,
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2 px-4 py-3">
+            {notice ? (
+              <p
+                role="status"
+                className="rounded-lg border border-chart-2/30 bg-chart-2/[0.07] p-2.5 text-xs text-chart-2"
+              >
+                {notice}
+              </p>
+            ) : null}
+            {error ? (
+              <p
+                role="alert"
+                className="rounded-lg border border-destructive/30 p-2.5 text-xs text-destructive"
+              >
+                {error}
+              </p>
+            ) : null}
+          </div>
 
           <div
+            ref={transcriptRef}
             aria-live="polite"
             aria-label="Transcript"
-            className="flex-1 space-y-2 overflow-y-auto rounded-md border bg-card p-3"
+            tabIndex={0}
+            className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 pb-4 pt-1"
           >
             {entries.length === 0 ? (
               <p className="text-sm text-muted-foreground">
@@ -668,52 +806,151 @@ export function InterviewClient({
               </p>
             ) : (
               entries.map((entry) => (
-                <p key={entry.eventId} className="text-sm">
-                  <span className="font-medium">
-                    {entry.speaker === "candidate" ? "You" : "Interviewer"}
-                    {entry.kind === "hint" ? " (hint)" : ""}:
-                  </span>{" "}
-                  <span
-                    className={entry.kind === "hint" ? "italic" : undefined}
+                <article
+                  key={entry.eventId}
+                  className={
+                    entry.kind === "hint"
+                      ? "rounded-xl border border-chart-2/25 bg-chart-2/[0.05] p-3"
+                      : undefined
+                  }
+                >
+                  <p
+                    className={`label mb-1.5 ${
+                      entry.speaker === "candidate"
+                        ? "text-primary/80"
+                        : "text-muted-foreground"
+                    }`}
+                  >
+                    {entry.speaker === "candidate" ? "You:" : "Interviewer:"}
+                    {entry.kind === "hint" ? " · hint" : ""}
+                  </p>
+                  <p
+                    className={`whitespace-pre-wrap text-[14.5px] leading-7 ${
+                      entry.kind === "hint"
+                        ? "italic text-foreground/80"
+                        : "text-foreground/90"
+                    }`}
                   >
                     {entry.text}
-                  </span>
-                </p>
+                  </p>
+                </article>
               ))
             )}
+            {awaitingReply ? (
+              <p className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+                <span className="flex gap-1">
+                  <span className="size-1 animate-pulse rounded-full bg-chart-2" />
+                  <span className="size-1 animate-pulse rounded-full bg-chart-2 [animation-delay:150ms]" />
+                  <span className="size-1 animate-pulse rounded-full bg-chart-2 [animation-delay:300ms]" />
+                </span>
+                Interviewer is thinking
+              </p>
+            ) : null}
           </div>
 
-          <form
-            className="flex gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void send();
-            }}
-          >
-            <Input
-              ref={inputRef}
-              aria-label="Your answer"
-              placeholder="Type your answer"
-              value={draft}
-              onChange={(event) => {
-                if (mouthRef.current?.playing) {
-                  const playedMs = mouthRef.current.stop();
-                  void appendWithRetry("provider_event", {
-                    kind: "interrupted",
-                    detail: { playedMs },
-                  });
-                }
-                setDraft(event.target.value);
+          <div className="border-t border-border p-3">
+            {inputMode === "voice" && voice !== "ready" ? (
+              <div className="mb-3 flex items-center gap-3 rounded-xl border border-border bg-background/50 p-3">
+                <div className="flex size-10 items-center justify-center rounded-full bg-primary/10">
+                  <Mic aria-hidden="true" className="size-4 text-primary" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-medium">Join the room</p>
+                  <p className="text-xs text-muted-foreground">
+                    Microphone off. Join and speak naturally; the room listens
+                    for your turn.
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  onClick={() => void enableVoice()}
+                  disabled={busy || status !== "active"}
+                >
+                  Enable voice
+                </Button>
+              </div>
+            ) : null}
+
+            <form
+              className="flex gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void send();
               }}
-              disabled={busy || status !== "active"}
-            />
-            <Button
-              type="submit"
-              disabled={busy || status !== "active" || draft.trim() === ""}
             >
-              Send
-            </Button>
-          </form>
+              <Input
+                ref={inputRef}
+                aria-label="Your answer"
+                placeholder={
+                  status === "paused" ? "Session paused" : "Type your answer"
+                }
+                value={draft}
+                onChange={(event) => {
+                  if (mouthRef.current?.playing) {
+                    const playedMs = mouthRef.current.stop();
+                    void appendWithRetry("provider_event", {
+                      kind: "interrupted",
+                      detail: { playedMs },
+                    });
+                  }
+                  setDraft(event.target.value);
+                }}
+                disabled={busy || status !== "active"}
+              />
+              <Button
+                type="submit"
+                size="icon"
+                aria-label="Send"
+                disabled={busy || status !== "active" || draft.trim() === ""}
+              >
+                <SendIcon aria-hidden="true" />
+              </Button>
+            </form>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => void askForQuestion()}
+                disabled={busy || status !== "active"}
+              >
+                <Volume2 aria-hidden="true" />
+                Ready for a question
+              </Button>
+              {view?.state.config.mode === "guided" ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void askForHint()}
+                  disabled={busy || status !== "active"}
+                >
+                  <Lightbulb aria-hidden="true" />
+                  Hint
+                </Button>
+              ) : null}
+              {inputMode === "voice" ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    if (repeatTarget)
+                      void mouthRef.current?.speak(repeatTarget);
+                  }}
+                  disabled={!repeatTarget || busy || status !== "active"}
+                >
+                  <Repeat2 aria-hidden="true" />
+                  Repeat
+                </Button>
+              ) : null}
+              <span className="ml-auto font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
+                {speaking
+                  ? "Audio playing"
+                  : voiceKind === "live"
+                    ? "Speak naturally"
+                    : "Space to talk"}
+              </span>
+            </div>
+          </div>
         </aside>
       </div>
     </main>

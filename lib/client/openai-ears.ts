@@ -11,6 +11,7 @@ export interface OpenAITransportOptions {
   token: string;
   model: string;
   stream: MediaStream;
+  onStream?: (stream: MediaStream) => void;
   onTranscript: (text: string) => void;
   onDisconnect: () => void;
   onCommit: () => void;
@@ -106,11 +107,12 @@ export function liveEars(input: {
   getStream: () => Promise<MediaStream>;
   onTranscript: (text: string) => void;
   onFallback: (reason: string) => void;
+  onStream?: (stream: MediaStream) => void;
   onProviderEvent?: ConstructorParameters<
     typeof EarsController
   >[0]["onProviderEvent"];
 }): EarsController {
-  return new EarsController({
+  const controller: EarsController = new EarsController({
     onTranscript: input.onTranscript,
     onFallback: input.onFallback,
     onProviderEvent: input.onProviderEvent,
@@ -118,14 +120,18 @@ export function liveEars(input: {
       const token = await input.mintToken();
       if (!token) throw new Error("Voice is unavailable");
       const stream = await input.getStream();
+      input.onStream?.(stream);
       return connectOpenAIEars({
         token: token.token,
         model: token.model,
         stream,
         onTranscript: input.onTranscript,
-        onDisconnect: () => undefined,
+        onDisconnect: () => {
+          void controller.handleDisconnect();
+        },
         onCommit: () => undefined,
       });
     },
   });
+  return controller;
 }

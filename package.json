@@ -16,6 +16,7 @@
     "smoke:voice": "node scripts/smoke-voice.mjs",
     "bench": "node scripts/bench.mjs",
     "calibration": "node scripts/calibration.mjs",
+    "docs:screenshots": "node scripts/capture-readme.mjs",
     "release:capabilities": "node scripts/capabilities.mjs",
     "postinstall": "node scripts/copy-excalidraw-assets.mjs"
   },

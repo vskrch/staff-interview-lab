@@ -10,7 +10,5 @@ export default async function InterviewPage({
 }) {
   const { id } = await params;
   const content = loadContent();
-  return (
-    <InterviewClient sessionId={id} hangoverMs={content.voice.vad.hangoverMs} />
-  );
+  return <InterviewClient sessionId={id} vad={content.voice.vad} />;
 }

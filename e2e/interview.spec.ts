@@ -766,3 +766,20 @@ test("a 10-minute sizing drill ends in a two-dimension debrief", async ({
   ).toBeVisible();
   await expect(page.getByText("2 / 4")).toHaveCount(2);
 });
+
+test("history renders rows after a direct visit", async ({ page }) => {
+  // Regression: a prerendered /sessions shell carries the build-time CSP nonce,
+  // while middleware issues a fresh one per request. Every chunk is blocked and
+  // the ledger stays on "Loading...".
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start interview" }).click();
+  await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: "End", exact: true }).click();
+  await page.getByRole("button", { name: "End session" }).click();
+  await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
+
+  await page.goto("/sessions");
+  await expect(
+    page.getByRole("link", { name: /Chat presence/ }).first(),
+  ).toBeVisible({ timeout: 20_000 });
+});

@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { ArrowLeft, AudioLines, SkipBack, SkipForward } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { fetchSession, type SessionView } from "@/lib/client/api";
 import { stateAt } from "@/lib/interview/fold";
 import type { SessionEvent } from "@/lib/interview/types";
@@ -137,18 +137,20 @@ export function ReplayClient({ sessionId }: { sessionId: string }) {
   if (error && !view) {
     return (
       <main className="mx-auto flex min-h-screen max-w-xl items-center px-6">
-        <Card className="w-full p-6">
-          <h1 className="text-xl font-semibold">Replay unavailable</h1>
-          <p role="alert" className="mt-2 text-sm text-destructive">
+        <div className="surface w-full p-6">
+          <p className="label">Replay</p>
+          <h1 className="font-display mt-2 text-3xl">Replay unavailable</h1>
+          <p role="alert" className="mt-3 text-sm text-destructive">
             {error}
           </p>
           <Link
-            className="mt-4 inline-block text-sm underline"
+            className="mt-5 inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
             href={`/sessions/${sessionId}`}
           >
+            <ArrowLeft aria-hidden="true" className="size-3.5" />
             Back to the debrief
           </Link>
-        </Card>
+        </div>
       </main>
     );
   }
@@ -167,14 +169,21 @@ export function ReplayClient({ sessionId }: { sessionId: string }) {
   const scene = sceneUpTo(events, at);
 
   return (
-    <main className="mx-auto flex max-w-5xl flex-col gap-6 px-6 py-10">
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-2xl font-semibold">Replay</h1>
-        <span className="text-sm text-muted-foreground">
+    <main className="mx-auto flex w-full max-w-6xl flex-col px-5 pb-16 sm:px-8">
+      <header className="sticky top-0 z-20 -mx-5 mb-8 flex flex-wrap items-center gap-3 border-b border-border bg-background/85 px-5 py-3 backdrop-blur-xl sm:-mx-8 sm:px-8">
+        <Link
+          href="/"
+          className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-foreground/80 transition-colors hover:text-primary"
+        >
+          Staff Interview Lab
+        </Link>
+        <span className="h-4 w-px bg-border" />
+        <h1 className="font-display text-2xl">Replay</h1>
+        <span className="text-xs text-muted-foreground">
           Read-only; nothing is appended.
         </span>
         <Link
-          className="ml-auto text-sm underline"
+          className="ml-auto inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           href={`/sessions/${sessionId}`}
         >
           Debrief
@@ -194,6 +203,7 @@ export function ReplayClient({ sessionId }: { sessionId: string }) {
           }}
           disabled={at <= first}
         >
+          <SkipBack aria-hidden="true" />
           First
         </Button>
         <Button
@@ -218,6 +228,7 @@ export function ReplayClient({ sessionId }: { sessionId: string }) {
           disabled={at >= last}
         >
           Next
+          <SkipForward aria-hidden="true" />
         </Button>
         <Button
           variant="outline"
@@ -230,15 +241,20 @@ export function ReplayClient({ sessionId }: { sessionId: string }) {
           Last
         </Button>
       </div>
-      <p className="text-sm text-muted-foreground">
-        Active time {clock(state.activeElapsedMs)}. Phase {state.phase}. Status{" "}
-        {state.status}. Arrow keys, Home and End step the ledger.
+      <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+        <span className="flex items-center gap-1.5">
+          <AudioLines aria-hidden="true" className="size-3.5 text-primary" />
+          {clock(state.activeElapsedMs)}
+        </span>
+        <span>{state.phase.replaceAll("_", " ")}</span>
+        <span>{state.status}</span>
+        <span>Arrow keys, Home and End step the ledger</span>
       </p>
 
-      <div className="grid gap-4 lg:grid-cols-[1fr_24rem]">
+      <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_380px]">
         <section
           aria-label="Diagram at this event"
-          className="h-[60vh] overflow-hidden rounded-md border"
+          className="h-[62vh] overflow-hidden rounded-xl border border-border bg-[#10120c]"
         >
           {scene ? (
             <Whiteboard
@@ -255,7 +271,8 @@ export function ReplayClient({ sessionId }: { sessionId: string }) {
         </section>
         <section
           aria-label="Transcript at this event"
-          className="max-h-[60vh] space-y-2 overflow-y-auto rounded-md border bg-card p-3"
+          tabIndex={0}
+          className="flex max-h-[62vh] flex-col gap-5 overflow-y-auto rounded-xl border border-border bg-card/50 p-4"
         >
           {entries.length === 0 ? (
             <p className="text-sm text-muted-foreground">
@@ -263,12 +280,14 @@ export function ReplayClient({ sessionId }: { sessionId: string }) {
             </p>
           ) : (
             entries.map((entry) => (
-              <p key={entry.eventId} className="text-sm">
-                <span className="font-medium">
-                  {entry.speaker === "candidate" ? "You" : "Interviewer"}:
-                </span>{" "}
-                {entry.text}
-              </p>
+              <article key={entry.eventId}>
+                <p className="label mb-1.5">
+                  {entry.speaker === "candidate" ? "You" : "Interviewer"}
+                </p>
+                <p className="whitespace-pre-wrap text-sm leading-7 text-foreground/85">
+                  {entry.text}
+                </p>
+              </article>
             ))
           )}
         </section>

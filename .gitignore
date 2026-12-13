@@ -24,6 +24,7 @@
 
 # local runtime data
 /data/
+/calibration/
 /public/excalidraw-assets/
 
 # misc
