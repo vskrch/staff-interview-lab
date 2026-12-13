@@ -1,0 +1,92 @@
+{
+  "version": "rubric.v1",
+  "calibrated": false,
+  "minCoveragePct": 60,
+  "scale": {
+    "0": "Demonstrated incorrect: a stated design or claim violates a requirement or is technically wrong, and was not repaired.",
+    "1": "Major gaps: the area was addressed but key elements are missing or unjustified.",
+    "2": "Partial: a reasonable direction with gaps or tradeoffs left unexamined.",
+    "3": "Coherent: complete for the scenario, with tradeoffs justified using the given numbers.",
+    "4": "Exceptional: anticipates second-order effects, quantifies, and chooses deliberately among alternatives.",
+    "null": "Not observed: the candidate produced no evidence either way. A weak answer that was given is scored, not null."
+  },
+  "dimensions": [
+    {
+      "id": "requirements",
+      "name": "Requirements and constraints",
+      "weight": 10,
+      "lookFor": [
+        "Clarifies users, core flows and scope before designing",
+        "Asks for or states scale, latency and durability targets",
+        "Surfaces ambiguities and states explicit assumptions"
+      ],
+      "staffAdds": ["Prioritizes requirements and names what is out of scope and why"]
+    },
+    {
+      "id": "sizing",
+      "name": "Capacity estimation",
+      "weight": 10,
+      "lookFor": [
+        "Derives throughput, storage and bandwidth from the given numbers",
+        "Accounts for peak versus average load",
+        "Uses the estimates to drive design decisions"
+      ],
+      "staffAdds": ["Identifies which estimate the design is most sensitive to"]
+    },
+    {
+      "id": "api_data",
+      "name": "API and data model",
+      "weight": 15,
+      "lookFor": [
+        "Defines the key APIs with inputs, outputs and error behavior",
+        "Chooses data models and keys that fit the access patterns",
+        "Handles idempotency and versioning at the contract"
+      ],
+      "staffAdds": ["Plans contract evolution and backward compatibility"]
+    },
+    {
+      "id": "architecture",
+      "name": "Architecture",
+      "weight": 20,
+      "lookFor": [
+        "Components and data flow satisfy the stated requirements",
+        "Responsibilities and boundaries are clear",
+        "Scales the bottleneck the numbers reveal"
+      ],
+      "staffAdds": ["Explains cross-system consequences and how the design evolves"]
+    },
+    {
+      "id": "reliability",
+      "name": "Consistency and reliability",
+      "weight": 20,
+      "lookFor": [
+        "States consistency and delivery semantics precisely",
+        "Handles partial failure, retries, overload and backpressure",
+        "Avoids or repairs overclaims such as exactly-once or zero downtime"
+      ],
+      "staffAdds": ["Covers regional failure, recovery objectives and safe migration"]
+    },
+    {
+      "id": "tradeoffs",
+      "name": "Operations, security and cost",
+      "weight": 15,
+      "lookFor": [
+        "Says what to measure and alert on",
+        "Covers authentication, tenant isolation and secret handling",
+        "Names the cost drivers and the tradeoffs accepted"
+      ],
+      "staffAdds": ["Covers ownership, on-call and rollout strategy"]
+    },
+    {
+      "id": "communication",
+      "name": "Communication and ownership",
+      "weight": 10,
+      "lookFor": [
+        "Structures the discussion and checks in at decision points",
+        "Answers probes directly and repairs mistakes",
+        "Keeps the whiteboard consistent with the spoken design"
+      ],
+      "staffAdds": ["Drives the session and makes explicit prioritization calls under time pressure"]
+    }
+  ]
+}

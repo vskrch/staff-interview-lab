@@ -1,0 +1,53 @@
+{
+  "id": "config-rollout",
+  "version": 1,
+  "title": "Global feature flag and configuration delivery",
+  "prompt": "Design a system that lets engineers change feature flags and dynamic configuration values, and delivers those changes to every running service instance in the company's fleet.",
+  "levels": ["senior", "staff"],
+  "constraints": [
+    { "id": "fleet", "topic": "scale", "text": "About 4,000 services run 300,000 instances in total." },
+    { "id": "regions", "topic": "availability", "text": "The fleet spans 3 regions." },
+    { "id": "catalog", "topic": "scale", "text": "There are 60,000 flags and configuration keys, and the full set is about 40 MB." },
+    { "id": "change-rate", "topic": "scale", "text": "Engineers publish about 2,000 changes per day, peaking at 50 changes per minute during business hours." },
+    { "id": "propagation", "topic": "latency", "text": "A published change must reach 99% of instances within 30 seconds." },
+    { "id": "read-path", "topic": "latency", "text": "Services evaluate flags on the request path, up to 1 million evaluations per second in a large service, and an evaluation must add well under 1 millisecond." },
+    { "id": "targeting", "topic": "product", "text": "A flag can target a percentage of users, user attributes, a region or a service version." },
+    { "id": "rollout", "topic": "safety", "text": "A change can roll out progressively by percentage or by region, and can be rolled back within 60 seconds." },
+    { "id": "kill-switch", "topic": "safety", "text": "A kill-switch change must take effect fleet-wide within 10 seconds, even when the control plane is degraded." },
+    { "id": "outage", "topic": "availability", "text": "Services must keep running correctly if the configuration system is unreachable for hours." },
+    { "id": "audit", "topic": "security", "text": "Every production change records its author and reason, needs an approval, and its history is kept for 2 years." },
+    { "id": "org", "topic": "ownership", "text": "About 600 engineers in 80 teams publish changes, and each team owns its own flags.", "levels": ["staff"] }
+  ],
+  "ambiguities": [
+    {
+      "id": "consistency",
+      "text": "Whether all instances must switch to a new value at the same moment, or may converge within the propagation window, is deliberately unspecified. If asked, say it is the candidate's call and ask them to state what breaks under each choice."
+    }
+  ],
+  "probes": [
+    { "id": "evaluation-cost", "phase": "api_data", "topic": "api_contract", "scenario": "A service evaluates the same flag 1 million times per second. What does each evaluation touch?" },
+    { "id": "thundering-herd", "phase": "high_level", "topic": "overload", "scenario": "A region restarts and 100,000 instances ask for their configuration at the same moment. What happens?" },
+    { "id": "bad-push", "phase": "deep_dive", "topic": "safety", "scenario": "An engineer publishes a value that crashes every instance that reads it. Walk me through the next 5 minutes." },
+    { "id": "control-plane-down", "phase": "deep_dive", "topic": "availability", "scenario": "The configuration service is down, and an incident needs a kill switch flipped right now. What happens?" },
+    { "id": "partition", "phase": "deep_dive", "topic": "consistency", "scenario": "One region is cut off for 20 minutes while changes keep being published. What does each region see during and after?" },
+    { "id": "dependent-flags", "phase": "deep_dive", "topic": "consistency", "scenario": "Two flags must change together or requests fail. How does an instance avoid seeing only one of the two changes?" },
+    { "id": "find-the-change", "phase": "wrap_up", "topic": "operations", "scenario": "Checkout errors spiked at 14:02. How does the on-call engineer find which change caused it?" },
+    { "id": "migration", "phase": "deep_dive", "topic": "evolution", "scenario": "Half the fleet reads configuration from files baked into their images. How do you move them onto the new system without an outage?", "levels": ["staff"] },
+    { "id": "flag-debt", "phase": "wrap_up", "topic": "ownership", "scenario": "Teams have 30,000 flags nobody has touched in a year. Who owns that problem, and what do you change?", "levels": ["staff"] }
+  ],
+  "leakPhrases": [
+    "local cache",
+    "sidecar",
+    "long polling",
+    "server-sent events",
+    "jitter",
+    "gossip",
+    "delta updates",
+    "content hash",
+    "last known good",
+    "canary",
+    "fail static",
+    "atomic batch"
+  ],
+  "authorNotes": "Original synthetic scenario; all numbers are invented. Accept any stack that meets the constraints. Strong answers separate the control plane from the evaluation path and say what happens when each fails."
+}

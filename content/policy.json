@@ -1,0 +1,85 @@
+{
+  "version": "policy.v1",
+  "debounceS": 2,
+  "silenceCheckinS": 60,
+  "checkinCooldownS": 180,
+  "maxWords": 50,
+  "maxQuestionMarks": 1,
+  "minQuoteWords": 2,
+  "transitionOverrunPct": 25,
+  "endGraceS": 30,
+  "brainTimeoutS": 8,
+  "leaseS": 10,
+  "recoveryPauseS": 30,
+  "openingSuffix": "Take a moment, then tell me where you'd like to start.",
+  "closingLine": "We're at time. Thanks for working through this; your debrief is being prepared.",
+  "phases": [
+    {
+      "id": "requirements",
+      "minutesAt45": 8
+    },
+    {
+      "id": "estimation",
+      "minutesAt45": 5
+    },
+    {
+      "id": "api_data",
+      "minutesAt45": 7
+    },
+    {
+      "id": "high_level",
+      "minutesAt45": 10
+    },
+    {
+      "id": "deep_dive",
+      "minutesAt45": 12
+    },
+    {
+      "id": "wrap_up",
+      "minutesAt45": 3
+    }
+  ],
+  "proposalPhrases": [
+    "you should",
+    "you could use",
+    "I would use",
+    "I'd use",
+    "the answer is",
+    "a better approach",
+    "have you considered",
+    "why not use",
+    "what about using",
+    "the right design is",
+    "the ideal design"
+  ],
+  "praisePhrases": [
+    "great answer",
+    "good job",
+    "well done",
+    "excellent",
+    "perfect",
+    "that's right",
+    "exactly right",
+    "nice work"
+  ],
+  "noMoreHintsLine": "That's all the hints for this part. Keep going with your own approach.",
+  "drill": {
+    "durations": [
+      10,
+      15
+    ],
+    "wrapUpMin": 1,
+    "phaseFor": {
+      "sizing": "estimation",
+      "api_data": "api_data",
+      "reliability": "deep_dive",
+      "tradeoffs": "deep_dive"
+    },
+    "openings": {
+      "sizing": "For this drill, focus on capacity. Walk me through the numbers you'd estimate first.",
+      "api_data": "For this drill, focus on the API and data model. Start with the main operations.",
+      "reliability": "For this drill, focus on failures. Tell me what breaks first and how the system copes.",
+      "tradeoffs": "For this drill, focus on trade-offs. Pick the decision that matters most and defend it."
+    }
+  }
+}

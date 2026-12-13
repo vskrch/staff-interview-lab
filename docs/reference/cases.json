@@ -1,0 +1,225 @@
+{
+  "gate": {
+    "base": {
+      "paused": false,
+      "ended": false,
+      "remaining_s": 600,
+      "candidate_speaking": false,
+      "interviewer_speaking": false,
+      "decision_in_flight": false,
+      "explicit_request": false,
+      "unanswered_candidate_turn": true,
+      "s_since_interviewer_utterance": 10,
+      "s_since_candidate_activity": 1,
+      "s_since_last_checkin": 1000
+    },
+    "cases": [
+      { "name": "answered turn after debounce", "ctx": {}, "expect": "turn" },
+      { "name": "paused", "ctx": { "paused": true }, "expect": "hold" },
+      { "name": "ended", "ctx": { "ended": true }, "expect": "hold" },
+      { "name": "time is up", "ctx": { "remaining_s": 0 }, "expect": "hold" },
+      { "name": "time overrun", "ctx": { "remaining_s": -5 }, "expect": "hold" },
+      { "name": "candidate speaking", "ctx": { "candidate_speaking": true }, "expect": "hold" },
+      { "name": "interviewer speaking", "ctx": { "interviewer_speaking": true }, "expect": "hold" },
+      { "name": "decision already in flight", "ctx": { "decision_in_flight": true }, "expect": "hold" },
+      { "name": "inside debounce", "ctx": { "s_since_interviewer_utterance": 1 }, "expect": "hold" },
+      { "name": "debounce boundary inclusive", "ctx": { "s_since_interviewer_utterance": 2 }, "expect": "turn" },
+      {
+        "name": "explicit request skips debounce",
+        "ctx": { "explicit_request": true, "unanswered_candidate_turn": false, "s_since_interviewer_utterance": 0.5 },
+        "expect": "turn"
+      },
+      {
+        "name": "explicit request waits for speech to end",
+        "ctx": { "explicit_request": true, "candidate_speaking": true },
+        "expect": "hold"
+      },
+      {
+        "name": "short silence stands",
+        "ctx": { "unanswered_candidate_turn": false, "s_since_candidate_activity": 30, "s_since_interviewer_utterance": 70 },
+        "expect": "hold"
+      },
+      {
+        "name": "drawing silently is activity",
+        "ctx": { "unanswered_candidate_turn": false, "s_since_candidate_activity": 5, "s_since_interviewer_utterance": 300 },
+        "expect": "hold"
+      },
+      {
+        "name": "long total inactivity allows one check-in",
+        "ctx": { "unanswered_candidate_turn": false, "s_since_candidate_activity": 61, "s_since_interviewer_utterance": 61 },
+        "expect": "checkin"
+      },
+      {
+        "name": "check-in cooldown",
+        "ctx": {
+          "unanswered_candidate_turn": false,
+          "s_since_candidate_activity": 200,
+          "s_since_interviewer_utterance": 200,
+          "s_since_last_checkin": 100
+        },
+        "expect": "hold"
+      },
+      {
+        "name": "check-in after cooldown boundary",
+        "ctx": {
+          "unanswered_candidate_turn": false,
+          "s_since_candidate_activity": 180,
+          "s_since_interviewer_utterance": 180,
+          "s_since_last_checkin": 180
+        },
+        "expect": "checkin"
+      }
+    ]
+  },
+  "utterance": {
+    "leak_phrases": ["exponential backoff", "dead letter queue", "idempotency key", "per-tenant queue", "circuit breaker"],
+    "cases": [
+      {
+        "name": "clean scenario probe",
+        "action": "probe",
+        "text": "What happens to deliveries for other tenants while one endpoint is down for hours?",
+        "number_sources": [],
+        "candidate": [],
+        "expect": []
+      },
+      { "name": "silent wait", "action": "wait", "text": "", "number_sources": [], "candidate": [], "expect": [] },
+      { "name": "wait must be silent", "action": "wait", "text": "Okay.", "number_sources": [], "candidate": [], "expect": ["wait_with_text"] },
+      { "name": "empty question", "action": "probe", "text": "  ", "number_sources": [], "candidate": [], "expect": ["empty_text"] },
+      {
+        "name": "two questions",
+        "action": "probe",
+        "text": "How do you size it? And where does the state live?",
+        "number_sources": [],
+        "candidate": [],
+        "expect": ["multiple_questions"]
+      },
+      {
+        "name": "over word limit",
+        "action": "probe",
+        "text": "Walk me through exactly what happens, step by step, from the moment an event is created in the platform until the receiving endpoint acknowledges it, including every component that touches it, every place where it is stored along the way, and every point where it could be lost or duplicated during normal operation and recovery?",
+        "number_sources": [],
+        "candidate": [],
+        "expect": ["too_long"]
+      },
+      {
+        "name": "names a solution first",
+        "action": "probe",
+        "text": "Would a dead letter queue help here?",
+        "number_sources": [],
+        "candidate": [],
+        "expect": ["leak:dead letter queue"]
+      },
+      {
+        "name": "candidate named it first",
+        "action": "probe",
+        "text": "How does exponential backoff interact with the 24 hour retry window?",
+        "number_sources": ["Failed deliveries are retried for up to 24 hours, then marked failed."],
+        "candidate": ["I'd retry with exponential backoff."],
+        "expect": []
+      },
+      {
+        "name": "proposes a design",
+        "action": "probe",
+        "text": "You should partition by tenant.",
+        "number_sources": [],
+        "candidate": [],
+        "expect": ["proposal"]
+      },
+      {
+        "name": "praise in mock",
+        "action": "probe",
+        "text": "Excellent. How does it behave under overload?",
+        "number_sources": [],
+        "candidate": [],
+        "expect": ["praise"]
+      },
+      {
+        "name": "invented number in answer",
+        "action": "answer",
+        "text": "Assume 200 million events per day.",
+        "number_sources": ["Average volume is 50 million events per day across all tenants."],
+        "candidate": [],
+        "expect": ["ungrounded_number:200"]
+      },
+      {
+        "name": "grounded answer",
+        "action": "answer",
+        "text": "Average volume is 50 million events per day, and peaks reach 10x that.",
+        "number_sources": [
+          "Average volume is 50 million events per day across all tenants.",
+          "Peak traffic reaches 10x the average rate, and a single tenant can burst on its own."
+        ],
+        "candidate": [],
+        "expect": []
+      },
+      {
+        "name": "number from the candidate",
+        "action": "probe",
+        "text": "You said 3 attempts per minute; what happens during a 10x burst?",
+        "number_sources": ["Peak traffic reaches 10x the average rate, and a single tenant can burst on its own."],
+        "candidate": ["I'd cap it at 3 attempts per minute per endpoint."],
+        "expect": []
+      },
+      {
+        "name": "several violations",
+        "action": "probe",
+        "text": "Well done, you should use a circuit breaker. Why? How?",
+        "number_sources": [],
+        "candidate": [],
+        "expect": ["leak:circuit breaker", "multiple_questions", "praise", "proposal"]
+      }
+    ]
+  },
+  "quote": {
+    "events": [
+      { "event_id": "i1", "sequence": 1, "speaker": "interviewer", "text": "How should the system behave when a receiver endpoint is down for an hour?" },
+      { "event_id": "c1", "sequence": 2, "speaker": "candidate", "text": "I'd keep retrying with exponential backoff and store an idempotency key per event." },
+      { "event_id": "i2", "sequence": 3, "speaker": "interviewer", "text": "What does the receiver see if the same event arrives twice?" },
+      { "event_id": "c2", "sequence": 4, "speaker": "candidate", "text": "They see the same event twice, so receivers dedupe on the event ID." }
+    ],
+    "cases": [
+      { "event_id": "c1", "quote": "exponential backoff", "expect": "ok" },
+      { "event_id": "c1", "quote": "Exponential   Backoff!", "expect": "ok" },
+      { "event_id": "c1", "quote": "store an idempotency key per event", "expect": "ok" },
+      { "event_id": "c1", "quote": "exactly once delivery", "expect": "not_found" },
+      { "event_id": "c1", "quote": "xponential backoff", "expect": "not_found" },
+      { "event_id": "c1", "quote": "backoff", "expect": "too_short" },
+      { "event_id": "c1", "quote": "  ", "expect": "too_short" },
+      { "event_id": "i1", "quote": "receiver endpoint", "expect": "not_candidate" },
+      { "event_id": "zz", "quote": "anything at all", "expect": "unknown_event" },
+      { "event_id": "c2", "quote": "the same event", "expect": "echo" },
+      { "event_id": "c2", "quote": "receivers dedupe on the event ID", "expect": "ok" }
+    ]
+  },
+  "aggregate": {
+    "weights": { "requirements": 10, "sizing": 10, "api_data": 15, "architecture": 20, "reliability": 20, "tradeoffs": 15, "communication": 10 },
+    "min_coverage_pct": 60,
+    "cases": [
+      {
+        "name": "full coverage",
+        "scores": { "requirements": 3, "sizing": 2, "api_data": 3, "architecture": 3, "reliability": 2, "tradeoffs": 2, "communication": 4 },
+        "expect": { "coverage_pct": 100, "overall": 2.65 }
+      },
+      {
+        "name": "exactly at threshold; zero counts, null does not",
+        "scores": { "requirements": 3, "sizing": 0, "api_data": null, "architecture": 2, "reliability": 1, "tradeoffs": null, "communication": null },
+        "expect": { "coverage_pct": 60, "overall": 1.5 }
+      },
+      {
+        "name": "below threshold withholds overall",
+        "scores": { "requirements": 4, "sizing": null, "api_data": 4, "architecture": null, "reliability": 4, "tradeoffs": null, "communication": 4 },
+        "expect": { "coverage_pct": 55, "overall": null }
+      },
+      {
+        "name": "sparse session",
+        "scores": { "requirements": 3, "sizing": null, "api_data": null, "architecture": null, "reliability": null, "tradeoffs": null, "communication": 4 },
+        "expect": { "coverage_pct": 20, "overall": null }
+      },
+      {
+        "name": "nothing observed",
+        "scores": { "requirements": null, "sizing": null, "api_data": null, "architecture": null, "reliability": null, "tradeoffs": null, "communication": null },
+        "expect": { "coverage_pct": 0, "overall": null }
+      }
+    ]
+  }
+}

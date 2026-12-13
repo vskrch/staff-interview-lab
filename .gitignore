@@ -1,0 +1,5 @@
+.kit-backup/
+data/
+public/excalidraw-assets/
+.env*.local
+__pycache__/
