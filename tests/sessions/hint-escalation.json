@@ -1,0 +1,33 @@
+{
+  "id": "hint-escalation",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 45,
+  "mode": "guided",
+  "steps": [
+    { "at": "00:01", "hint": {} },
+    { "at": "00:02", "hint": {} },
+    { "at": "00:03", "hint": {} },
+    {
+      "at": "00:04",
+      "candidate": "I would keep an outbox table and drain it with workers."
+    },
+    {
+      "at": "00:05",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "Which failure do the workers retry first?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "failure_mode"
+      },
+      "expect": { "gate": "turn", "interviewer": true, "brainCalls": 1 }
+    }
+  ],
+  "end": {
+    "counts": { "hint_given": 3 },
+    "hintLevels": [1, 2, 3],
+    "state": { "hintCount": 3, "hintLevels": { "requirements": 3 } }
+  }
+}

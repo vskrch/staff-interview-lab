@@ -3,20 +3,74 @@
   "version": 1,
   "title": "Usage metering and invoicing",
   "prompt": "Design the system that records customers' billable API usage and turns it into accurate monthly invoices, with a near-real-time usage view for customers.",
-  "levels": ["senior", "staff"],
+  "levels": [
+    "senior",
+    "staff"
+  ],
   "constraints": [
-    { "id": "customers", "topic": "scale", "text": "There are 250,000 paying customers." },
-    { "id": "volume", "topic": "scale", "text": "Services emit 2 billion usage events per day, peaking at 3x the average rate." },
-    { "id": "sources", "topic": "scale", "text": "About 40 services emit usage events, each with its own billable units." },
-    { "id": "late", "topic": "correctness", "text": "Events can arrive up to 72 hours late, for example from clients or regions that were offline." },
-    { "id": "duplicates", "topic": "correctness", "text": "Producers retry, so the same event can arrive more than once." },
-    { "id": "accuracy", "topic": "correctness", "text": "Invoices must match actual usage, and customers can dispute any line item." },
-    { "id": "freshness", "topic": "latency", "text": "The customer usage dashboard may lag by at most 5 minutes." },
-    { "id": "close", "topic": "operations", "text": "Invoices close on the 1st of each month and must be issued within 24 hours." },
-    { "id": "pricing", "topic": "product", "text": "Pricing uses tiers, monthly free quotas and per-customer contract rates that can change mid-month." },
-    { "id": "limits", "topic": "product", "text": "Customers can set spending limits, and usage beyond a limit must be blocked within 1 minute." },
-    { "id": "retention", "topic": "security", "text": "Raw usage records are kept for 13 months for audits and disputes." },
-    { "id": "regions", "topic": "availability", "text": "Services run in 3 regions, and one customer's usage can come from any of them.", "levels": ["staff"] }
+    {
+      "id": "customers",
+      "topic": "scale",
+      "text": "There are 250,000 paying customers."
+    },
+    {
+      "id": "volume",
+      "topic": "scale",
+      "text": "Services emit 2 billion usage events per day, peaking at 3x the average rate."
+    },
+    {
+      "id": "sources",
+      "topic": "scale",
+      "text": "About 40 services emit usage events, each with its own billable units."
+    },
+    {
+      "id": "late",
+      "topic": "correctness",
+      "text": "Events can arrive up to 72 hours late, for example from clients or regions that were offline."
+    },
+    {
+      "id": "duplicates",
+      "topic": "correctness",
+      "text": "Producers retry, so the same event can arrive more than once."
+    },
+    {
+      "id": "accuracy",
+      "topic": "correctness",
+      "text": "Invoices must match actual usage, and customers can dispute any line item."
+    },
+    {
+      "id": "freshness",
+      "topic": "latency",
+      "text": "The customer usage dashboard may lag by at most 5 minutes."
+    },
+    {
+      "id": "close",
+      "topic": "operations",
+      "text": "Invoices close on the 1st of each month and must be issued within 24 hours."
+    },
+    {
+      "id": "pricing",
+      "topic": "product",
+      "text": "Pricing uses tiers, monthly free quotas and per-customer contract rates that can change mid-month."
+    },
+    {
+      "id": "limits",
+      "topic": "product",
+      "text": "Customers can set spending limits, and usage beyond a limit must be blocked within 1 minute."
+    },
+    {
+      "id": "retention",
+      "topic": "security",
+      "text": "Raw usage records are kept for 13 months for audits and disputes."
+    },
+    {
+      "id": "regions",
+      "topic": "availability",
+      "text": "Services run in 3 regions, and one customer's usage can come from any of them.",
+      "levels": [
+        "staff"
+      ]
+    }
   ],
   "ambiguities": [
     {
@@ -25,15 +79,66 @@
     }
   ],
   "probes": [
-    { "id": "resent-batch", "phase": "api_data", "topic": "idempotency", "scenario": "A producer times out and resends a batch of 10,000 events that had actually landed. What does the customer's invoice show?" },
-    { "id": "close-day", "phase": "high_level", "topic": "overload", "scenario": "It is the 1st, and invoice generation for 250,000 customers starts. What runs, and what can delay it?" },
-    { "id": "late-burst", "phase": "deep_dive", "topic": "correctness", "scenario": "A region was offline for 2 days and now sends all of its usage at once. What happens to dashboards, limits and the coming invoice?" },
-    { "id": "dispute", "phase": "deep_dive", "topic": "operations", "scenario": "A customer disputes one line on last month's invoice. How do you show exactly which events produced it?" },
-    { "id": "rate-change", "phase": "deep_dive", "topic": "data_model", "scenario": "A customer's contract rate changes on the 15th at noon. How is that month's charge computed?" },
-    { "id": "limit-race", "phase": "deep_dive", "topic": "consistency", "scenario": "A customer at 99% of their spending limit sends a burst from many clients at once. How much usage gets through?" },
-    { "id": "under-reporting", "phase": "wrap_up", "topic": "operations", "scenario": "You find that one service under-reported usage for 3 weeks. What do you do about past and pending invoices?" },
-    { "id": "migration", "phase": "deep_dive", "topic": "evolution", "scenario": "Billing must move from a nightly batch job to this system mid-quarter without charging anyone twice. How do you sequence the cutover?", "levels": ["staff"] },
-    { "id": "producer-changes", "phase": "wrap_up", "topic": "ownership", "scenario": "The 40 producing services belong to different teams, and each defines its own events. How do you keep their changes from breaking invoices?", "levels": ["staff"] }
+    {
+      "id": "resent-batch",
+      "phase": "api_data",
+      "topic": "idempotency",
+      "scenario": "A producer times out and resends a batch of 10,000 events that had actually landed. What does the customer's invoice show?"
+    },
+    {
+      "id": "close-day",
+      "phase": "high_level",
+      "topic": "overload",
+      "scenario": "It is the 1st, and invoice generation for 250,000 customers starts. What runs, and what can delay it?"
+    },
+    {
+      "id": "late-burst",
+      "phase": "deep_dive",
+      "topic": "correctness",
+      "scenario": "A region was offline for 2 days and now sends all of its usage at once. What happens to dashboards, limits and the coming invoice?"
+    },
+    {
+      "id": "dispute",
+      "phase": "deep_dive",
+      "topic": "operations",
+      "scenario": "A customer disputes one line on last month's invoice. How do you show exactly which events produced it?"
+    },
+    {
+      "id": "rate-change",
+      "phase": "deep_dive",
+      "topic": "data_model",
+      "scenario": "A customer's contract rate changes on the 15th at noon. How is that month's charge computed?"
+    },
+    {
+      "id": "limit-race",
+      "phase": "deep_dive",
+      "topic": "consistency",
+      "scenario": "A customer at 99% of their spending limit sends a burst from many clients at once. How much usage gets through?"
+    },
+    {
+      "id": "under-reporting",
+      "phase": "wrap_up",
+      "topic": "operations",
+      "scenario": "You find that one service under-reported usage for 3 weeks. What do you do about past and pending invoices?"
+    },
+    {
+      "id": "migration",
+      "phase": "deep_dive",
+      "topic": "evolution",
+      "scenario": "Billing must move from a nightly batch job to this system mid-quarter without charging anyone twice. How do you sequence the cutover?",
+      "levels": [
+        "staff"
+      ]
+    },
+    {
+      "id": "producer-changes",
+      "phase": "wrap_up",
+      "topic": "ownership",
+      "scenario": "The 40 producing services belong to different teams, and each defines its own events. How do you keep their changes from breaking invoices?",
+      "levels": [
+        "staff"
+      ]
+    }
   ],
   "leakPhrases": [
     "event ID dedup",
@@ -49,5 +154,82 @@
     "shadow billing",
     "schema registry"
   ],
-  "authorNotes": "Original synthetic scenario; all numbers are invented. Accept any stack that meets the constraints. Challenge exactly-once claims with the duplicate and late-event constraints."
+  "authorNotes": "Original synthetic scenario; all numbers are invented. Accept any stack that meets the constraints. Challenge exactly-once claims with the duplicate and late-event constraints.",
+  "hints": [
+    {
+      "phase": "requirements",
+      "level": 1,
+      "text": "Which usage events are billable, and which are only for the customer dashboard?"
+    },
+    {
+      "phase": "requirements",
+      "level": 2,
+      "text": "How late may a usage event arrive and still belong to an invoice?"
+    },
+    {
+      "phase": "requirements",
+      "level": 3,
+      "text": "Which constraint covers a disputed invoice and its audit trail?"
+    },
+    {
+      "phase": "estimation",
+      "level": 1,
+      "text": "What is the peak rate of billable events across all customers?"
+    },
+    {
+      "phase": "estimation",
+      "level": 2,
+      "text": "How much data does one customer produce in a month of usage?"
+    },
+    {
+      "phase": "estimation",
+      "level": 3,
+      "text": "How many invoices are generated at month end, and how long may that take?"
+    },
+    {
+      "phase": "api_data",
+      "level": 1,
+      "text": "What does a service send to record usage, and how is it deduplicated?"
+    },
+    {
+      "phase": "api_data",
+      "level": 2,
+      "text": "What does a customer see in the near real time usage view?"
+    },
+    {
+      "phase": "api_data",
+      "level": 3,
+      "text": "How is one invoice line tied back to the events that produced it?"
+    },
+    {
+      "phase": "high_level",
+      "level": 1,
+      "text": "Where is usage accepted before it is aggregated?"
+    },
+    {
+      "phase": "high_level",
+      "level": 2,
+      "text": "Which component turns aggregated usage into an invoice, and when does it run?"
+    },
+    {
+      "phase": "high_level",
+      "level": 3,
+      "text": "How does a late event reach an invoice that is already issued?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 1,
+      "text": "What breaks first when a customer sends duplicate usage events?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 2,
+      "text": "How do you correct an invoice after a rating bug is found?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 3,
+      "text": "How do you keep the near real time view accurate while aggregation lags?"
+    }
+  ]
 }

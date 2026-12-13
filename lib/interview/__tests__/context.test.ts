@@ -77,6 +77,30 @@ describe("buildContext", () => {
     expect(context.messages[0]!.content).toContain("<transcript>");
   });
 
+  it('renders a hint as <hint level="n"> inside <transcript>', () => {
+    const context = buildContext(
+      makeInput({
+        transcript: [
+          {
+            eventId: "e1",
+            speaker: "hint",
+            level: 2,
+            text: "What happens to a retry when the tenant endpoint is down?",
+          },
+        ],
+      }),
+    );
+    const user = context.messages[0]!.content;
+    const transcript = user.slice(
+      user.indexOf("<transcript>"),
+      user.indexOf("</transcript>"),
+    );
+    expect(transcript).toContain(
+      '<hint level="2">What happens to a retry when the tenant endpoint is down?</hint>',
+    );
+    expect(transcript).not.toContain("interviewer:");
+  });
+
   it("puts candidate text only inside the transcript user message", () => {
     const context = buildContext(makeInput());
 

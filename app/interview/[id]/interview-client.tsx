@@ -21,6 +21,7 @@ import {
   ApiError,
   appendEvent,
   fetchSession,
+  requestHint,
   runTurn,
   voiceToken,
   type LedgerEvent,
@@ -374,6 +375,19 @@ export function InterviewClient({
     }
   }
 
+  async function askForHint() {
+    if (!view) return;
+    setBusy(true);
+    try {
+      await requestHint(sessionId, crypto.randomUUID());
+      await refresh();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not get a hint");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function end() {
     setBusy(true);
     try {
@@ -532,6 +546,16 @@ export function InterviewClient({
         >
           Ready for a question
         </Button>
+        {view?.state.config.mode === "guided" ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void askForHint()}
+            disabled={busy || status !== "active"}
+          >
+            Hint
+          </Button>
+        ) : null}
         {view?.state.config.input === "voice" ? (
           <Button
             variant="outline"

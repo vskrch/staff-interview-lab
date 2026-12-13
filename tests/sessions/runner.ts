@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { POST as createSessionRoute } from "@/app/api/sessions/route";
 import { POST as appendEventRoute } from "@/app/api/sessions/[id]/events/route";
 import { POST as turnRoute } from "@/app/api/sessions/[id]/turn/route";
+import { POST as hintRoute } from "@/app/api/sessions/[id]/hint/route";
 import { setRuntimeForTests, type Runtime } from "@/lib/api/runtime";
 import { loadContent } from "@/lib/interview/content";
 import { createEngine } from "@/lib/interview/engine";
@@ -48,6 +49,8 @@ export interface ScriptedStep {
   providerEvent?: { kind: string; detail: Record<string, unknown> };
   pause?: "candidate" | "recovery";
   resume?: boolean;
+  /** Guided mode: request a hint. `eventId` lets a case repeat a request. */
+  hint?: { eventId?: string };
   turn?: {
     candidateSpeaking?: boolean;
     interviewerSpeaking?: boolean;
@@ -69,6 +72,8 @@ export interface ScriptedCase {
     counts?: Record<string, number>;
     ended?: "time" | "candidate" | "budget";
     state?: Record<string, unknown>;
+    /** Expected `hint_given` levels, in append order. */
+    hintLevels?: number[];
   };
 }
 
@@ -86,6 +91,7 @@ export interface StepResult {
 export interface CaseResult {
   results: StepResult[];
   events: SessionEvent[];
+  hints: SessionEvent[];
   state: Record<string, unknown>;
   context: ChatMessage[] | null;
   brainCalls: number;
@@ -316,6 +322,7 @@ export async function runScriptedCase(
   const { sessionId } = (await created.json()) as { sessionId: string };
 
   const results: StepResult[] = [];
+  const hints: SessionEvent[] = [];
   let scene: GraphElement[] = [];
   let clientSeq = 0;
   let speechUntil = 0;
@@ -370,6 +377,23 @@ export async function runScriptedCase(
     }
     if (step.providerEvent) {
       await append("provider_event", step.providerEvent);
+    }
+    if (step.hint) {
+      const response = await hintRoute(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/hint`,
+          "POST",
+          { eventId: step.hint.eventId ?? randomUUID() },
+        ),
+        params(sessionId),
+      );
+      if (response.status !== 200) {
+        throw new Error(
+          `hint in ${testCase.id} failed: ${String(response.status)} ${await response.text()}`,
+        );
+      }
+      const body = (await response.json()) as { event: SessionEvent };
+      hints.push(body.event);
     }
     if (step.diagram) {
       scene = applyDiagramOps(scene, step.diagram);
@@ -433,6 +457,7 @@ export async function runScriptedCase(
   const result: CaseResult = {
     results,
     events: finalEvents,
+    hints,
     state: finalState,
     context: lastCall ? lastCall.messages : null,
     brainCalls: brain.calls.length,

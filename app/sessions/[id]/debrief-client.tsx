@@ -59,7 +59,17 @@ function transcriptOf(events: LedgerEvent[]) {
   });
 }
 
-function ScoreCard({ assessment }: { assessment: AssessmentView }) {
+function ScoreCard({
+  assessment,
+  sessionId,
+  events,
+  hintCount,
+}: {
+  assessment: AssessmentView;
+  sessionId: string;
+  events: { eventId: string; sequence: number }[];
+  hintCount: number;
+}) {
   return (
     <div className="flex flex-col gap-4">
       <Card className="p-4">
@@ -71,6 +81,11 @@ function ScoreCard({ assessment }: { assessment: AssessmentView }) {
         <p className="mt-2 text-sm text-muted-foreground">
           {assessment.summary}
         </p>
+        {hintCount > 0 ? (
+          <p className="mt-1 text-sm text-muted-foreground">
+            Guided session: {hintCount} hints.
+          </p>
+        ) : null}
         {assessment.calibrated ? null : (
           <p className="mt-2 rounded-md border border-amber-500/40 bg-amber-50 p-2 text-sm">
             Practice feedback from an uncalibrated rubric. Not a hiring
@@ -98,7 +113,18 @@ function ScoreCard({ assessment }: { assessment: AssessmentView }) {
                 {dimension.evidence.map((item, index) => (
                   <li key={`${dimension.dimensionId}-${String(index)}`}>
                     {item.quote !== undefined ? (
-                      <a className="underline" href={`#event-${item.eventId}`}>
+                      <a
+                        className="underline"
+                        href={
+                          events.some((event) => event.eventId === item.eventId)
+                            ? `/sessions/${sessionId}/replay?at=${String(
+                                events.find(
+                                  (event) => event.eventId === item.eventId,
+                                )?.sequence ?? 1,
+                              )}`
+                            : `#event-${item.eventId}`
+                        }
+                      >
                         &ldquo;{item.quote}&rdquo;
                       </a>
                     ) : item.node !== undefined ? (
@@ -336,7 +362,12 @@ export function DebriefClient({
       ) : null}
 
       {assessment ? (
-        <ScoreCard assessment={assessment} />
+        <ScoreCard
+          assessment={assessment}
+          sessionId={sessionId}
+          events={view.events}
+          hintCount={view.state.hintCount}
+        />
       ) : (
         <Card className="p-4">
           <h2 className="font-medium">Assessment pending</h2>

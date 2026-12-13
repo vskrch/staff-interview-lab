@@ -1,0 +1,74 @@
+import { getRuntime } from "@/lib/api/runtime";
+import {
+  asRecord,
+  failure,
+  json,
+  readJson,
+  requireString,
+  toResponse,
+} from "@/lib/api/http";
+import { hintsFor } from "@/lib/interview/content";
+
+export const dynamic = "force-dynamic";
+
+interface Params {
+  params: Promise<{ id: string }>;
+}
+
+export async function POST(
+  request: Request,
+  context: Params,
+): Promise<Response> {
+  try {
+    const { id } = await context.params;
+    const runtime = getRuntime();
+    const body = asRecord(await readJson(request));
+    const eventId = requireString(body, "eventId");
+    const state = runtime.store.state(id);
+    if (state.config.mode !== "guided") {
+      return failure(
+        409,
+        "not_guided",
+        "Hints are available only in guided mode",
+      );
+    }
+    if (state.status === "paused") {
+      return failure(409, "session_paused", "The session is paused");
+    }
+    if (state.status === "ended") {
+      return failure(409, "session_ended", "The session has ended");
+    }
+    if (runtime.engine.decisionInFlight(id)) {
+      return failure(
+        409,
+        "decision_in_flight",
+        "Wait for the interviewer to finish",
+      );
+    }
+    const existing = runtime.store
+      .events(id)
+      .find((event) => event.eventId === eventId);
+    if (existing) return json({ event: existing, stored: true });
+
+    const card = runtime.content.cardsById.get(state.config.cardId);
+    if (!card) {
+      return failure(500, "content_error", "The card is missing");
+    }
+    const nextLevel = (state.hintLevels[state.phase] ?? 0) + 1;
+    const level = Math.min(4, nextLevel);
+    const text =
+      level > 3
+        ? runtime.content.policy.noMoreHintsLine
+        : (hintsFor(card, state.phase, level) ??
+          runtime.content.policy.noMoreHintsLine);
+    const event = await runtime.store.append(id, {
+      eventId,
+      type: "hint_given",
+      payload: { phase: state.phase, level, text },
+      origin: "server",
+    });
+    return json({ event, stored: false });
+  } catch (error) {
+    return toResponse(error);
+  }
+}

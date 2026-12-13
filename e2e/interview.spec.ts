@@ -99,13 +99,37 @@ test("setup to interview to debrief", async ({ page }) => {
     name: /outbox table written in the same transaction/,
   });
   await expect(evidence.first()).toBeVisible({ timeout: 20_000 });
-  expect(await evidence.first().getAttribute("href")).toMatch(/^#event-/);
+  expect(await evidence.first().getAttribute("href")).toMatch(
+    /\/sessions\/[0-9a-f-]+\/replay\?at=\d+$/,
+  );
   await expect(
     page.getByText("Practice feedback from an uncalibrated rubric."),
   ).toBeVisible();
   await expect(page.getByText("Contradictions")).toBeVisible();
   await expect(page.getByText("Unrepaired")).toBeVisible();
   await expectNoSeriousAxe(page);
+
+  const replayWrites: string[] = [];
+  const recordWrite = (request: { method(): string; url(): string }) => {
+    if (request.method() !== "GET") replayWrites.push(request.url());
+  };
+  page.on("request", recordWrite);
+  await evidence.first().click();
+  await page.waitForURL(/\/sessions\/[0-9a-f-]+\/replay\?at=\d+$/);
+  await expect(page.getByRole("heading", { name: "Replay" })).toBeVisible();
+  await expect(page.getByLabel("Transcript at this event")).toContainText(
+    "outbox table written in the same transaction",
+  );
+  const counter = page.getByText(/Event \d+ of \d+/);
+  const atFirst = await counter.textContent();
+  await page.keyboard.press("ArrowLeft");
+  await expect(counter).not.toHaveText(atFirst ?? "");
+  await page.keyboard.press("End");
+  await expectNoSeriousAxe(page);
+  expect(replayWrites).toEqual([]);
+  page.off("request", recordWrite);
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Debrief" })).toBeVisible();
 
   expect(foreign).toEqual([]);
 });
@@ -435,6 +459,24 @@ test("the P0 journey: drawing, debrief, both exports, a server restart and delet
     timeout: 20_000,
   });
 
+  const sceneWrites: string[] = [];
+  const recordSceneWrite = (request: { method(): string; url(): string }) => {
+    if (request.method() !== "GET") sceneWrites.push(request.url());
+  };
+  page.on("request", recordSceneWrite);
+  const sceneEvidence = page.getByRole("link", { name: /^“/ }).first();
+  await expect(sceneEvidence).toBeVisible({ timeout: 20_000 });
+  await sceneEvidence.click();
+  await page.waitForURL(/\/sessions\/[0-9a-f-]+\/replay\?at=\d+$/);
+  await expect(page.getByTestId("whiteboard")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByLabel("Transcript at this event")).toContainText(
+    "outbox",
+  );
+  expect(sceneWrites).toEqual([]);
+  page.off("request", recordSceneWrite);
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Debrief" })).toBeVisible();
+
   const jsonDownload = await Promise.all([
     page.waitForEvent("download"),
     page.getByRole("link", { name: "Export JSON" }).click(),
@@ -651,4 +693,38 @@ test("push-to-talk commits one turn and stores no audio", async ({ page }) => {
 
   expect(leaks).toEqual([]);
   expect(foreign).toEqual([]);
+});
+
+test("guided hints escalate, work by keyboard, and the debrief counts them", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page
+    .getByRole("radio", { name: /Multi-tenant webhook delivery/ })
+    .check();
+  await page.getByRole("radio", { name: "Guided (hints)" }).check();
+  await page.getByRole("button", { name: "Start interview" }).click();
+  await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
+
+  const hint = page.getByRole("button", { name: "Hint", exact: true });
+  await expect(hint).toBeVisible();
+  const transcript = page.getByLabel("Transcript");
+
+  await hint.focus();
+  await page.keyboard.press("Enter");
+  await expect(transcript).toContainText("Which requirement matters most");
+
+  await hint.click();
+  await expect(transcript).toContainText("What delivery guarantee");
+
+  await hint.click();
+  await expect(transcript).toContainText("Which constraints cover security");
+
+  await hint.click();
+  await expect(transcript).toContainText("all the hints for this part");
+
+  await page.getByRole("button", { name: "End", exact: true }).click();
+  await page.getByRole("button", { name: "End session" }).click();
+  await expect(page.getByRole("heading", { name: "Debrief" })).toBeVisible();
+  await expect(page.getByText("Guided session: 4 hints.")).toBeVisible();
 });

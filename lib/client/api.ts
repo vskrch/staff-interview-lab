@@ -73,6 +73,7 @@ export interface SessionView {
     endedReason: string | null;
     assessment: AssessmentView | null;
     spendUsd: number;
+    hintCount: number;
     latestScene: unknown[] | null;
     latestClientSeq: number;
     graph: {
@@ -196,6 +197,16 @@ export async function voiceToken(id: string): Promise<VoiceTokenView> {
 export async function deleteSession(id: string): Promise<void> {
   await request(`/api/sessions/${id}?clientId=${getClientId()}`, {
     method: "DELETE",
+  });
+}
+
+export async function requestHint(
+  id: string,
+  eventId: string,
+): Promise<{ event: LedgerEvent; stored: boolean }> {
+  return request(`/api/sessions/${id}/hint`, {
+    method: "POST",
+    body: JSON.stringify({ eventId }),
   });
 }
 

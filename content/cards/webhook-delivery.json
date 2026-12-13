@@ -3,19 +3,69 @@
   "version": 1,
   "title": "Multi-tenant webhook delivery",
   "prompt": "Design a service that lets each tenant of a SaaS platform register HTTPS endpoints for platform events, and delivers those events to the endpoints reliably.",
-  "levels": ["senior", "staff"],
+  "levels": [
+    "senior",
+    "staff"
+  ],
   "constraints": [
-    { "id": "tenants", "topic": "scale", "text": "There are 100,000 tenants." },
-    { "id": "volume", "topic": "scale", "text": "Average volume is 50 million events per day across all tenants." },
-    { "id": "burst", "topic": "scale", "text": "Peak traffic reaches 10x the average rate, and a single tenant can burst on its own." },
-    { "id": "semantics", "topic": "delivery", "text": "At-least-once delivery is acceptable; receivers are documented to expect duplicates." },
-    { "id": "latency", "topic": "latency", "text": "Under normal load, p95 time from event creation to first delivery attempt is at most 5 seconds." },
-    { "id": "retry-window", "topic": "retries", "text": "Failed deliveries are retried for up to 24 hours, then marked failed." },
-    { "id": "endpoints", "topic": "failures", "text": "Receiver endpoints may be slow, return errors, or be down for hours." },
-    { "id": "isolation", "topic": "isolation", "text": "One tenant's slow or failing endpoints must not delay delivery to other tenants." },
-    { "id": "replay", "topic": "operations", "text": "Tenants can request redelivery of any event from the last 7 days." },
-    { "id": "signing", "topic": "security", "text": "Every payload is signed, and tenants rotate signing secrets without missed or rejected deliveries." },
-    { "id": "regions", "topic": "availability", "text": "The platform runs in 2 regions, and events can originate in either.", "levels": ["staff"] }
+    {
+      "id": "tenants",
+      "topic": "scale",
+      "text": "There are 100,000 tenants."
+    },
+    {
+      "id": "volume",
+      "topic": "scale",
+      "text": "Average volume is 50 million events per day across all tenants."
+    },
+    {
+      "id": "burst",
+      "topic": "scale",
+      "text": "Peak traffic reaches 10x the average rate, and a single tenant can burst on its own."
+    },
+    {
+      "id": "semantics",
+      "topic": "delivery",
+      "text": "At-least-once delivery is acceptable; receivers are documented to expect duplicates."
+    },
+    {
+      "id": "latency",
+      "topic": "latency",
+      "text": "Under normal load, p95 time from event creation to first delivery attempt is at most 5 seconds."
+    },
+    {
+      "id": "retry-window",
+      "topic": "retries",
+      "text": "Failed deliveries are retried for up to 24 hours, then marked failed."
+    },
+    {
+      "id": "endpoints",
+      "topic": "failures",
+      "text": "Receiver endpoints may be slow, return errors, or be down for hours."
+    },
+    {
+      "id": "isolation",
+      "topic": "isolation",
+      "text": "One tenant's slow or failing endpoints must not delay delivery to other tenants."
+    },
+    {
+      "id": "replay",
+      "topic": "operations",
+      "text": "Tenants can request redelivery of any event from the last 7 days."
+    },
+    {
+      "id": "signing",
+      "topic": "security",
+      "text": "Every payload is signed, and tenants rotate signing secrets without missed or rejected deliveries."
+    },
+    {
+      "id": "regions",
+      "topic": "availability",
+      "text": "The platform runs in 2 regions, and events can originate in either.",
+      "levels": [
+        "staff"
+      ]
+    }
   ],
   "ambiguities": [
     {
@@ -24,15 +74,66 @@
     }
   ],
   "probes": [
-    { "id": "fairness", "phase": "high_level", "topic": "isolation", "scenario": "One tenant bursts to 10x while its endpoint takes 30 seconds to respond. What do other tenants experience?" },
-    { "id": "duplicates", "phase": "deep_dive", "topic": "idempotency", "scenario": "A worker crashes after the receiver returned 200 but before the attempt was recorded. What does the receiver see next, and how does it cope?" },
-    { "id": "retry-storm", "phase": "deep_dive", "topic": "overload", "scenario": "A large tenant's endpoint recovers after 3 hours down. What happens to load on that endpoint and on the rest of the system?" },
-    { "id": "backpressure", "phase": "deep_dive", "topic": "overload", "scenario": "Event intake exceeds delivery capacity for 20 minutes. Where does work accumulate, and what bounds it?" },
-    { "id": "exhausted", "phase": "deep_dive", "topic": "operations", "scenario": "An event exhausts its 24 hour retry window. How does the tenant find out, and how do they get it back?" },
-    { "id": "rotation", "phase": "deep_dive", "topic": "security", "scenario": "A tenant rotates their signing secret while 10,000 deliveries are queued for retry. What signature do those deliveries carry?" },
-    { "id": "observability", "phase": "wrap_up", "topic": "operations", "scenario": "A tenant reports missing deliveries yesterday. How do you find out what happened?" },
-    { "id": "migration", "phase": "deep_dive", "topic": "evolution", "scenario": "You must move delivery state to a new datastore without losing deliveries or duplicating beyond the contract. How do you sequence it?", "levels": ["staff"] },
-    { "id": "region-loss", "phase": "deep_dive", "topic": "availability", "scenario": "One region goes down with undelivered events in it. What happens to those events and to new ones?", "levels": ["staff"] }
+    {
+      "id": "fairness",
+      "phase": "high_level",
+      "topic": "isolation",
+      "scenario": "One tenant bursts to 10x while its endpoint takes 30 seconds to respond. What do other tenants experience?"
+    },
+    {
+      "id": "duplicates",
+      "phase": "deep_dive",
+      "topic": "idempotency",
+      "scenario": "A worker crashes after the receiver returned 200 but before the attempt was recorded. What does the receiver see next, and how does it cope?"
+    },
+    {
+      "id": "retry-storm",
+      "phase": "deep_dive",
+      "topic": "overload",
+      "scenario": "A large tenant's endpoint recovers after 3 hours down. What happens to load on that endpoint and on the rest of the system?"
+    },
+    {
+      "id": "backpressure",
+      "phase": "deep_dive",
+      "topic": "overload",
+      "scenario": "Event intake exceeds delivery capacity for 20 minutes. Where does work accumulate, and what bounds it?"
+    },
+    {
+      "id": "exhausted",
+      "phase": "deep_dive",
+      "topic": "operations",
+      "scenario": "An event exhausts its 24 hour retry window. How does the tenant find out, and how do they get it back?"
+    },
+    {
+      "id": "rotation",
+      "phase": "deep_dive",
+      "topic": "security",
+      "scenario": "A tenant rotates their signing secret while 10,000 deliveries are queued for retry. What signature do those deliveries carry?"
+    },
+    {
+      "id": "observability",
+      "phase": "wrap_up",
+      "topic": "operations",
+      "scenario": "A tenant reports missing deliveries yesterday. How do you find out what happened?"
+    },
+    {
+      "id": "migration",
+      "phase": "deep_dive",
+      "topic": "evolution",
+      "scenario": "You must move delivery state to a new datastore without losing deliveries or duplicating beyond the contract. How do you sequence it?",
+      "levels": [
+        "staff"
+      ]
+    },
+    {
+      "id": "region-loss",
+      "phase": "deep_dive",
+      "topic": "availability",
+      "scenario": "One region goes down with undelivered events in it. What happens to those events and to new ones?",
+      "levels": [
+        "staff"
+      ]
+    }
   ],
   "leakPhrases": [
     "exponential backoff",
@@ -48,5 +149,82 @@
     "transactional outbox",
     "dual signing"
   ],
-  "authorNotes": "Original synthetic scenario; all numbers are invented. Accept any stack that meets the constraints. No specific product (Kafka or otherwise) is expected."
+  "authorNotes": "Original synthetic scenario; all numbers are invented. Accept any stack that meets the constraints. No specific product (Kafka or otherwise) is expected.",
+  "hints": [
+    {
+      "phase": "requirements",
+      "level": 1,
+      "text": "Which requirement matters most when a tenant endpoint is down for hours?"
+    },
+    {
+      "phase": "requirements",
+      "level": 2,
+      "text": "What delivery guarantee do the receivers assume, and what does that permit?"
+    },
+    {
+      "phase": "requirements",
+      "level": 3,
+      "text": "Which constraints cover security and replay, and how do they interact?"
+    },
+    {
+      "phase": "estimation",
+      "level": 1,
+      "text": "What is the peak event rate, and how did you derive it?"
+    },
+    {
+      "phase": "estimation",
+      "level": 2,
+      "text": "How much queue growth do you expect during a tenfold burst?"
+    },
+    {
+      "phase": "estimation",
+      "level": 3,
+      "text": "Which storage and worker counts follow from the volume today?"
+    },
+    {
+      "phase": "api_data",
+      "level": 1,
+      "text": "What fields does an event need for signing and replay?"
+    },
+    {
+      "phase": "api_data",
+      "level": 2,
+      "text": "How does a receiver acknowledge delivery, and what does an error mean?"
+    },
+    {
+      "phase": "api_data",
+      "level": 3,
+      "text": "Which API returns the delivery status, and how is that kept current?"
+    },
+    {
+      "phase": "high_level",
+      "level": 1,
+      "text": "Where does the outbox write happen relative to the business transaction?"
+    },
+    {
+      "phase": "high_level",
+      "level": 2,
+      "text": "Which component isolates one slow tenant from the others?"
+    },
+    {
+      "phase": "high_level",
+      "level": 3,
+      "text": "What happens to an event after the retry window expires?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 1,
+      "text": "What breaks first when a tenant endpoint is slow, and how do you detect it?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 2,
+      "text": "How does the signer rotate secrets without rejecting a delivery?"
+    },
+    {
+      "phase": "deep_dive",
+      "level": 3,
+      "text": "How does replay avoid duplicating work the receivers already saw?"
+    }
+  ]
 }

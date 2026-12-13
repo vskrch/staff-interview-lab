@@ -1,0 +1,35 @@
+{
+  "id": "no-more-hints",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 45,
+  "mode": "guided",
+  "steps": [
+    { "at": "00:01", "hint": {} },
+    { "at": "00:02", "hint": {} },
+    { "at": "00:03", "hint": {} },
+    { "at": "00:04", "hint": {} },
+    { "at": "00:05", "hint": {} },
+    {
+      "at": "00:06",
+      "candidate": "I would snapshot the outbox rows before the worker claims them."
+    },
+    {
+      "at": "00:07",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "What happens when a claim is lost after the snapshot?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "failure_mode"
+      },
+      "expect": { "gate": "turn", "interviewer": true, "brainCalls": 1 }
+    }
+  ],
+  "end": {
+    "counts": { "hint_given": 5 },
+    "hintLevels": [1, 2, 3, 4, 4],
+    "state": { "hintCount": 5, "hintLevels": { "requirements": 4 } }
+  }
+}

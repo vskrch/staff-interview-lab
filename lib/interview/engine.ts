@@ -81,8 +81,9 @@ export function transcriptOf(
     } else if (event.type === "hint_given") {
       out.push({
         eventId: event.eventId,
-        speaker: "interviewer",
-        text: `<hint level="${String(event.payload.level)}">${event.payload.text}</hint>`,
+        speaker: "hint",
+        level: event.payload.level,
+        text: event.payload.text,
       });
     }
   }
@@ -129,6 +130,11 @@ export class Engine {
       ),
     );
     return run;
+  }
+
+  /** SPEC §16.2: a hint is refused while a decision is in flight. */
+  decisionInFlight(sessionId: string): boolean {
+    return this.inFlightCount(sessionId) > 0;
   }
 
   private inFlightCount(sessionId: string): number {

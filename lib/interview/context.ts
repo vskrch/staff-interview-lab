@@ -24,7 +24,9 @@ import type {
 
 export interface TranscriptEntry {
   eventId: string;
-  speaker: "candidate" | "interviewer";
+  speaker: "candidate" | "interviewer" | "hint";
+  /** Set for hints: the hint level shown in `<hint level="n">`. */
+  level?: number;
   text: string;
 }
 
@@ -103,9 +105,10 @@ function renderCard(card: Card, level: Level): string {
 function renderTranscript(transcript: readonly TranscriptEntry[]): string {
   if (transcript.length === 0) return "(no turns yet)";
   return transcript
-    .map(
-      (entry) =>
-        `[${entry.eventId}] ${entry.speaker}: ${escapeTags(entry.text)}`,
+    .map((entry) =>
+      entry.speaker === "hint"
+        ? `[${entry.eventId}] <hint level="${String(entry.level ?? 1)}">${escapeTags(entry.text)}</hint>`
+        : `[${entry.eventId}] ${entry.speaker}: ${escapeTags(entry.text)}`,
     )
     .join("\n");
 }

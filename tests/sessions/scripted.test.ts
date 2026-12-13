@@ -95,6 +95,13 @@ describe.each(cases.map((scripted) => [scripted.id, scripted] as const))(
       if (end?.state) {
         expect(result.state).toMatchObject(end.state);
       }
+      if (end?.hintLevels) {
+        expect(
+          result.hints.map((event) =>
+            event.type === "hint_given" ? event.payload.level : -1,
+          ),
+        ).toEqual(end.hintLevels);
+      }
 
       expect(
         result.context === null
