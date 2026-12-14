@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowUpRight,
@@ -10,6 +10,7 @@ import {
   SquarePen,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { listSessions } from "@/lib/client/api";
 
 interface Row {
@@ -25,17 +26,20 @@ export default function SessionsPage() {
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    listSessions()
-      .then((result) => {
-        setRows(result.sessions);
-      })
-      .catch((cause: unknown) => {
-        setError(
-          cause instanceof Error ? cause.message : "Cannot load sessions",
-        );
-      });
+  const load = useCallback(async () => {
+    setRows(null);
+    setError(null);
+    try {
+      const result = await listSessions();
+      setRows(result.sessions);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Cannot load sessions");
+    }
   }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-5xl flex-col px-5 py-6 sm:px-8">
@@ -67,13 +71,29 @@ export default function SessionsPage() {
       </div>
 
       {error ? (
-        <p role="alert" className="mb-6 text-sm text-destructive">
-          {error}
-        </p>
+        <div role="alert" className="mb-6 flex flex-wrap items-center gap-3">
+          <p className="text-sm text-destructive">{error}</p>
+          <Button variant="outline" size="sm" onClick={() => void load()}>
+            Try again
+          </Button>
+        </div>
       ) : null}
 
       {rows === null && error === null ? (
-        <p className="text-sm text-muted-foreground">Loading...</p>
+        <div role="status" className="flex flex-col">
+          <span className="sr-only">Loading sessions</span>
+          {[0, 1, 2].map((row) => (
+            <div
+              key={row}
+              aria-hidden="true"
+              className="flex items-center gap-4 border-b border-border py-5"
+            >
+              <span className="size-9 shrink-0 rounded-full bg-muted" />
+              <span className="h-3 w-44 rounded-full bg-muted" />
+              <span className="ml-auto hidden h-3 w-24 rounded-full bg-muted sm:block" />
+            </div>
+          ))}
+        </div>
       ) : null}
 
       {rows !== null && rows.length === 0 ? (

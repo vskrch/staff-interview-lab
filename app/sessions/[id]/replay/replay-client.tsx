@@ -68,18 +68,21 @@ export function ReplayClient({ sessionId }: { sessionId: string }) {
   const [at, setAt] = useState<number | null>(null);
   const initialized = useRef(false);
 
-  useEffect(() => {
-    fetchSession(sessionId)
-      .then((next) => {
-        setView(next);
-        setError(null);
-      })
-      .catch((cause: unknown) => {
-        setError(
-          cause instanceof Error ? cause.message : "Cannot load the session",
-        );
-      });
+  const load = useCallback(async () => {
+    setView(null);
+    setError(null);
+    try {
+      setView(await fetchSession(sessionId));
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Cannot load the session",
+      );
+    }
   }, [sessionId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const last = useMemo(() => view?.events.at(-1)?.sequence ?? 0, [view]);
   const first = 1;
@@ -143,13 +146,18 @@ export function ReplayClient({ sessionId }: { sessionId: string }) {
           <p role="alert" className="mt-3 text-sm text-destructive">
             {error}
           </p>
-          <Link
-            className="mt-5 inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
-            href={`/sessions/${sessionId}`}
-          >
-            <ArrowLeft aria-hidden="true" className="size-3.5" />
-            Back to the debrief
-          </Link>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <Button size="sm" onClick={() => void load()}>
+              Try again
+            </Button>
+            <Link
+              className="mt-5 inline-flex items-center gap-1.5 text-sm text-primary hover:underline"
+              href={`/sessions/${sessionId}`}
+            >
+              <ArrowLeft aria-hidden="true" className="size-3.5" />
+              Back to the debrief
+            </Link>
+          </div>
         </div>
       </main>
     );
@@ -158,7 +166,9 @@ export function ReplayClient({ sessionId }: { sessionId: string }) {
   if (!view || at === null) {
     return (
       <main className="mx-auto max-w-4xl px-6 py-10">
-        <p className="text-sm text-muted-foreground">Loading the replay…</p>
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading the replay…
+        </p>
       </main>
     );
   }

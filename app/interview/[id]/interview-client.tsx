@@ -101,6 +101,33 @@ function clock(ms: number): string {
   return `${minutes}:${seconds}`;
 }
 
+/** Owns the one-second tick so the transcript does not re-render with it. */
+function Elapsed({ state }: { state: SessionView["state"] }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setNow(Date.now());
+    }, 1000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, []);
+  const elapsed =
+    state.activeElapsedMs +
+    (state.status === "active"
+      ? Math.max(0, now - Date.parse(state.lastEventAt))
+      : 0);
+  return (
+    <span
+      role="timer"
+      className="font-mono text-2xl tabular-nums tracking-tight"
+      aria-label="Active time"
+    >
+      {clock(elapsed)}
+    </span>
+  );
+}
+
 export function InterviewClient({
   sessionId,
   vad,
@@ -114,7 +141,6 @@ export function InterviewClient({
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
   const [notice, setNotice] = useState<string | null>(null);
   const [voice, setVoice] = useState<"off" | "ready" | "failed">("off");
   const [voiceKind, setVoiceKind] = useState<"mock" | "live">("mock");
@@ -141,7 +167,13 @@ export function InterviewClient({
   const refresh = useCallback(async () => {
     try {
       const next = await fetchSession(sessionId);
-      setView(next);
+      setView((previous) =>
+        previous !== null &&
+        previous.state.version === next.state.version &&
+        previous.providerMode === next.providerMode
+          ? previous
+          : next,
+      );
       setError(null);
       return next;
     } catch (cause) {
@@ -159,15 +191,6 @@ export function InterviewClient({
   useEffect(() => {
     void refresh();
   }, [refresh]);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setNow(Date.now());
-    }, 1000);
-    return () => {
-      clearInterval(timer);
-    };
-  }, []);
 
   const status = view?.state.status ?? "active";
 
@@ -577,14 +600,6 @@ export function InterviewClient({
 
   const unavailable = view ? interviewerUnavailable(view.events) : false;
 
-  const elapsed =
-    view === null
-      ? 0
-      : view.state.activeElapsedMs +
-        (view.state.status === "active"
-          ? Math.max(0, now - Date.parse(view.state.lastEventAt))
-          : 0);
-
   if (error && view === null) {
     return (
       <main className="mx-auto flex min-h-screen max-w-xl items-center px-6">
@@ -643,13 +658,17 @@ export function InterviewClient({
 
           <div className="order-last flex w-full items-center gap-3 sm:order-none sm:ml-auto sm:w-auto">
             <div className="flex items-baseline gap-2">
-              <span
-                role="timer"
-                className="font-mono text-2xl tabular-nums tracking-tight"
-                aria-label="Active time"
-              >
-                {clock(elapsed)}
-              </span>
+              {view ? (
+                <Elapsed state={view.state} />
+              ) : (
+                <span
+                  role="timer"
+                  className="font-mono text-2xl tabular-nums tracking-tight"
+                  aria-label="Active time"
+                >
+                  00:00
+                </span>
+              )}
             </div>
             {view ? (
               <span

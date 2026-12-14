@@ -114,7 +114,7 @@ Three independent read-only reviews (voice lifecycle, accessibility, CSP) and th
 - Room: the 2.0:1 contrast was Excalidraw's `.HintViewer`; a scoped `.HintViewer > span` color of `#4a4f45` gives 8.42:1 on the white board. The "Live canvas" and phase overlays were painted under Excalidraw's canvas and never visible; removed. SPEC §14 keeps the phase out of the room, so the header now shows only status and spend.
 - Debrief: 7 advisory `numbered-section-labels` (01-07 beside the dimension headings) are the intended motif, with no warning or error. History, replay, room (desktop and mobile) and setup (desktop and mobile): 0 findings. The detector refuses 404 pages, so axe remains the oracle for that shell.
 - Replay: the first full gate after this work failed `stateAt`'s 10,000-event p95 at 59.99 ms against 50 ms. It passed three isolated runs but failed twice inside the 44-worker suite, so it was treated as missing headroom, not a flake. `stateAt` re-folded the whole prefix on every scrub step; it now caches a checkpoint every 256 events (invalidated by ledger length and endpoints), folds at most 255, and returns a cloned state. A cache-invalidation test covers an appended ledger. The scrubbing test fell from about 285 ms to 22-29 ms.
-- Evidence: `npm run verify` green in 89.3 s, Jest 588/588 in 45 suites with 20 snapshots, 16/16 Playwright, build/egress/secret/annotation checks clean. Screenshots recaptured after the UI changes.
+- Evidence: `npm run verify` green in 89.3 s at that point, Jest 588/588 in 45 suites with 20 snapshots, 16/16 Playwright, build/egress/secret/annotation checks clean. Screenshots recaptured after the UI changes.
 
 ## Security review (H5 evidence, post-P1)
 
@@ -142,12 +142,19 @@ Blocks exposure beyond loopback:
 A fresh-context reviewer read 04fdb1e..HEAD against SPEC §5, §9, §11, §14 and §16.1. Findings fixed:
 
 - SPEC §14 says "The phase is not shown", but the room header rendered `Requirements`. Removed; the header now shows status and spend only, and the screenshots are recaptured.
-- Two evidence lines quoted different verify runs for different trees. Every current number now points at the final 89.3 s / 588-test run.
+- Two evidence lines quoted different verify runs for different trees. Every current number now points at the final run.
 - `stateAt` folded the whole ledger even for an early prefix, so a malformed later event could break a valid scrub, and the cache shared nested `eventIds` arrays. It now folds only to the requested prefix, extends the cache on demand, and deep-copies the mutable arrays.
 - File modes were only applied at creation, so existing 0644 ledgers stayed readable. Existing files are chmodded 0600 on the next append, with a test.
 - The secret regex had an eight-character floor, so a short `sk-` token escaped; it now redacts one or more characters.
 
 Rejected: invalidating a cached checkpoint after an in-place rewrite of a middle event. The ledger is append-only (SPEC §5, ADR-0002); rewriting an event is outside the contract, and the cache already invalidates on append.
+
+## Polish pass (post-P1)
+
+- Room: the one-second clock moved into an `Elapsed` child, so transcript, composer and whiteboard no longer re-render with it. The 1.5-second poll now keeps the previous view when the ledger version and provider mode are unchanged, so an idle room does not re-render on every read.
+- History: a static three-row skeleton behind `role="status"` while the ledger loads, and a `Try again` button when the read fails. Replay gets the same retry for a failed session read.
+- The two new Playwright flows abort the first API read, assert the failure state, click `Try again` and assert the recovered rows/replay. Detector re-scan of guided, drill, history and replay at 390x844: 0 findings.
+- Evidence: `npm run verify` green in 90.3 s, 588 Jest / 45 suites / 20 snapshots, 18/18 Playwright, build/egress/secret/annotation checks clean.
 
 ## Paid spend
 

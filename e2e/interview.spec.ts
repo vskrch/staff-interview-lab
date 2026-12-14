@@ -811,6 +811,61 @@ test("history renders rows after a direct visit", async ({ page }) => {
   ).toBeVisible({ timeout: 20_000 });
 });
 
+test("history recovers from a failed ledger read", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start interview" }).click();
+  await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: "End", exact: true }).click();
+  await page.getByRole("button", { name: "End session" }).click();
+  await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
+
+  let failed = false;
+  await page.route(/\/api\/sessions$/, async (route) => {
+    if (!failed) {
+      failed = true;
+      await route.abort();
+      return;
+    }
+    await route.continue();
+  });
+  await page.goto("/sessions");
+  await expect(
+    page.getByText(/Failed to fetch|Cannot load sessions/).first(),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(
+    page.getByRole("link", { name: /Chat presence/ }).first(),
+  ).toBeVisible({ timeout: 20_000 });
+});
+
+test("replay recovers from a failed session read", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start interview" }).click();
+  await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: "End", exact: true }).click();
+  await page.getByRole("button", { name: "End session" }).click();
+  await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
+  const debriefUrl = page.url();
+
+  let failed = false;
+  await page.route(/\/api\/sessions\/[0-9a-f-]+\?/, async (route) => {
+    if (!failed) {
+      failed = true;
+      await route.abort();
+      return;
+    }
+    await route.continue();
+  });
+  await page.goto(`${debriefUrl}/replay`);
+  await expect(
+    page.getByRole("heading", { name: "Replay unavailable" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Replay", exact: true }),
+  ).toBeVisible({ timeout: 20_000 });
+});
+
 test("a direct 404 renders without a CSP script failure", async ({ page }) => {
   const cspErrors: string[] = [];
   page.on("console", (message) => {
