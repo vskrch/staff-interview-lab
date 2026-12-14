@@ -5,6 +5,7 @@
 import { randomUUID } from "node:crypto";
 import {
   appendFileSync,
+  chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -150,6 +151,7 @@ export class LedgerStore {
   >();
   private readonly leaseS: number;
   private readonly recoveryPauseS: number;
+  private dirSecured = false;
 
   constructor(options: StoreOptions = {}) {
     this.dir = resolve(options.dir ?? join(process.cwd(), "data", "sessions"));
@@ -166,6 +168,15 @@ export class LedgerStore {
 
   private ensureDir(): void {
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
+    if (!this.dirSecured) {
+      chmodSync(this.dir, 0o700);
+      this.dirSecured = true;
+    }
+  }
+
+  /** Tighten a ledger written before the 0600 default. */
+  private secureFile(file: string): void {
+    chmodSync(file, 0o600);
   }
 
   private async withLock<T>(
@@ -508,10 +519,12 @@ export class LedgerStore {
     } as SessionEvent;
 
     this.ensureDir();
-    appendFileSync(this.pathFor(sessionId), `${serializeEvent(event)}\n`, {
+    const file = this.pathFor(sessionId);
+    appendFileSync(file, `${serializeEvent(event)}\n`, {
       encoding: "utf8",
       mode: 0o600,
     });
+    this.secureFile(file);
     loaded.events.push(event);
     loaded.ids.set(event.eventId, event);
     loaded.state = applyEvent(state, event);

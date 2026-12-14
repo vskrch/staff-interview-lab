@@ -26,7 +26,7 @@ const LEVEL_RANK: Record<LogLevel, number> = {
 };
 
 const SECRET_KEY = /key|secret|token|authorization/i;
-const SECRET_INLINE = /\b(?:sk-|ek_)[A-Za-z0-9_-]{8,}\b/g;
+const SECRET_INLINE = /\b(?:sk-|ek_)[A-Za-z0-9_-]+/g;
 
 export interface LoggerOptions {
   level?: LogLevel;

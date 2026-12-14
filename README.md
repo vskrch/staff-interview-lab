@@ -22,7 +22,7 @@ Most mock-interview tools give you a prompt and a text box. This one tries to re
 | --- | --- |
 | ![Call sheet](docs/images/setup.png) | ![Editorial debrief](docs/images/debrief.png) |
 
-The setup is a call sheet: scenario, format, level, clock and channel, one decision per line. The interview is a studio stage: whiteboard on the left, interviewer and transcript on the right, spend and phase in the header. The debrief is an editorial report: one overall number, dimension rows with evidence and a replay link, contradictions with repair status, the final diagram and diagnostics.
+The setup is a call sheet: scenario, format, level, clock and channel, one decision per line. The interview is a studio stage: whiteboard on the left, interviewer and transcript on the right, spend and status in the header. The debrief is an editorial report: one overall number, dimension rows with evidence and a replay link, contradictions with repair status, the final diagram and diagnostics.
 
 Guided and drill modes keep the same room but change the opening, the phase budget and the debrief:
 
@@ -92,10 +92,10 @@ The rubric is intentionally **uncalibrated** until human gate H4: the debrief sa
 npm run verify
 ```
 
-The last run on this tree: **green in 86.8 s**.
+The last run on this tree: **green in 89.3 s**.
 
 - Typecheck, ESLint and Prettier check.
-- Jest: **583 tests, 45 suites, 20 snapshots**.
+- Jest: **588 tests, 45 suites, 20 snapshots**.
 - Python policy oracle: 5 tests.
 - 12 content cards lint clean.
 - Next production build under an egress guard: no outbound connections.

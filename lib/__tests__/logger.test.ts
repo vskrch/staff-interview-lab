@@ -81,6 +81,11 @@ describe("logger", () => {
     expect(value.list).toEqual([REDACTED, "keep me"]);
   });
 
+  it("redacts a short sk- token rather than letting the length floor skip it", () => {
+    const value = redact({ note: "key sk-abc" }) as { note: string };
+    expect(value.note).toBe("key [REDACTED]");
+  });
+
   it("redacts a secret inside an Error message and stack", () => {
     const value = redact(
       new Error("provider failed: sk-proj-abcdef123456"),

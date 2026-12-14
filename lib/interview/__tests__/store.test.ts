@@ -146,6 +146,18 @@ describe("create and append", () => {
     }
   });
 
+  it("tightens an existing ledger file on the next append", async () => {
+    const h = await setup();
+    try {
+      const file = h.store.pathFor(h.sessionId);
+      fs.chmodSync(file, 0o644);
+      await candidate(h);
+      expect(fs.statSync(file).mode & 0o777).toBe(0o600);
+    } finally {
+      h.cleanup();
+    }
+  });
+
   it("refuses to create the same session twice", async () => {
     const h = await setup();
     try {

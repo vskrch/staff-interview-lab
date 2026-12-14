@@ -111,10 +111,10 @@ Three independent read-only reviews (voice lifecycle, accessibility, CSP) and th
 `impeccable detect` over the real screens on a mock dev server, at 1280x800 and 390x844. The static file scan reports 0 but undercounts; the URL scans are the evidence below.
 
 - Setup: 22 findings to 0. Every 9/10px functional label is now 11px, the privacy line and mobile budget line are 12px, the header's decorative pulsing dot is a static mark, the "On the table" card is a left rule instead of a nested card, the lime button glow is gone, and `p { text-wrap: pretty }` removes the stranded last word.
-- Room: the 2.0:1 contrast was Excalidraw's `.HintViewer`; a scoped `.HintViewer > span` color of `#4a4f45` gives 8.42:1 on the white board. The "Live canvas" and phase overlays were painted under Excalidraw's canvas and never visible; removed, since the header already carries phase and status.
+- Room: the 2.0:1 contrast was Excalidraw's `.HintViewer`; a scoped `.HintViewer > span` color of `#4a4f45` gives 8.42:1 on the white board. The "Live canvas" and phase overlays were painted under Excalidraw's canvas and never visible; removed. SPEC §14 keeps the phase out of the room, so the header now shows only status and spend.
 - Debrief: 7 advisory `numbered-section-labels` (01-07 beside the dimension headings) are the intended motif, with no warning or error. History, replay, room (desktop and mobile) and setup (desktop and mobile): 0 findings. The detector refuses 404 pages, so axe remains the oracle for that shell.
 - Replay: the first full gate after this work failed `stateAt`'s 10,000-event p95 at 59.99 ms against 50 ms. It passed three isolated runs but failed twice inside the 44-worker suite, so it was treated as missing headroom, not a flake. `stateAt` re-folded the whole prefix on every scrub step; it now caches a checkpoint every 256 events (invalidated by ledger length and endpoints), folds at most 255, and returns a cloned state. A cache-invalidation test covers an appended ledger. The scrubbing test fell from about 285 ms to 22-29 ms.
-- Evidence: `npm run verify` green in 84.4 s, Jest 578/578 in 44 suites with 20 snapshots, 16/16 Playwright, build/egress/secret/annotation checks clean. Screenshots recaptured after the UI changes.
+- Evidence: `npm run verify` green in 89.3 s, Jest 588/588 in 45 suites with 20 snapshots, 16/16 Playwright, build/egress/secret/annotation checks clean. Screenshots recaptured after the UI changes.
 
 ## Security review (H5 evidence, post-P1)
 
@@ -136,6 +136,18 @@ Blocks exposure beyond loopback:
 - No authentication or per-user isolation; any local process can act as the user (TD-20).
 - 16 production advisories, including the critical Next 15.4.x set (TD-16).
 - No TLS, reverse-proxy hardening, rate limiting beyond the session and daily budgets, or remote observability.
+
+## Critic pass (post-P1)
+
+A fresh-context reviewer read 04fdb1e..HEAD against SPEC §5, §9, §11, §14 and §16.1. Findings fixed:
+
+- SPEC §14 says "The phase is not shown", but the room header rendered `Requirements`. Removed; the header now shows status and spend only, and the screenshots are recaptured.
+- Two evidence lines quoted different verify runs for different trees. Every current number now points at the final 89.3 s / 588-test run.
+- `stateAt` folded the whole ledger even for an early prefix, so a malformed later event could break a valid scrub, and the cache shared nested `eventIds` arrays. It now folds only to the requested prefix, extends the cache on demand, and deep-copies the mutable arrays.
+- File modes were only applied at creation, so existing 0644 ledgers stayed readable. Existing files are chmodded 0600 on the next append, with a test.
+- The secret regex had an eight-character floor, so a short `sk-` token escaped; it now redacts one or more characters.
+
+Rejected: invalidating a cached checkpoint after an in-place rewrite of a middle event. The ledger is append-only (SPEC §5, ADR-0002); rewriting an event is outside the contract, and the cache already invalidates on append.
 
 ## Paid spend
 

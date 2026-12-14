@@ -619,7 +619,6 @@ export function InterviewClient({
             : awaitingReply
               ? "Thinking"
               : "Listening";
-  const phaseLabel = view?.state.phase.replaceAll("_", " ") ?? "opening";
   const cardLabel = view?.state.config.cardId.replaceAll("-", " ") ?? "session";
   const padLevel = 0.25 + level * 0.75;
 
@@ -651,7 +650,6 @@ export function InterviewClient({
               >
                 {clock(elapsed)}
               </span>
-              <span className="label hidden sm:inline">{phaseLabel}</span>
             </div>
             {view ? (
               <span

@@ -93,6 +93,75 @@ describe("stateAt", () => {
     }
   });
 
+  it("answers an early prefix even when a later event is malformed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "replay-prefix-"));
+    const clock = new FakeClock("2026-12-12T09:00:00.000Z");
+    const store = new LedgerStore({
+      dir,
+      clock,
+      leaseS: 10,
+      recoveryPauseS: 1e9,
+    });
+    try {
+      const sessionId = "33333333-3333-4333-8333-333333333333";
+      await store.create(config(sessionId), {
+        action: "wait",
+        utterance: "",
+        revealConstraintIds: [],
+        evidenceEventIds: [],
+        rationaleCode: "requirement_gap",
+      });
+      const events = store.events(sessionId);
+      const first = events[0];
+      expect(first).toBeDefined();
+      const at = first?.sequence ?? 0;
+      const expected = stateAt(events, at);
+      events.push({
+        v: 1,
+        eventId: "44444444-4444-4444-8444-444444444444",
+        sessionId,
+        sequence: at + 1,
+        serverTime: "not-a-date",
+        type: "provider_event",
+        payload: { kind: "usage", detail: {} },
+      });
+      expect(stateAt(events, at)).toEqual(expected);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("rejects an empty ledger and one that does not start at session_started", () => {
+    expect(() => stateAt([], 1)).toThrow("Cannot fold an empty ledger");
+    const wrong = [
+      {
+        v: 1,
+        eventId: "55555555-5555-4555-8555-555555555555",
+        sessionId: "11111111-1111-4111-8111-111111111111",
+        sequence: 1,
+        serverTime: "2026-12-12T09:00:00.000Z",
+        type: "candidate_turn",
+        payload: {
+          text: "No session_started",
+          source: "text",
+          startedAt: "2026-12-12T09:00:00.000Z",
+          endedAt: "2026-12-12T09:00:00.000Z",
+        },
+      },
+    ] as SessionEvent[];
+    expect(() => stateAt(wrong, 1)).toThrow(
+      "The first event must be session_started",
+    );
+  });
+
+  it("extends a cached prefix when asked for a later sequence", async () => {
+    const events = await sixtyMinuteLedger();
+    const early = stateAt(events, 5);
+    expect(early).toEqual(fold(events.filter((e) => e.sequence <= 5)));
+    const last = events.at(-1)?.sequence ?? 0;
+    expect(stateAt(events, last)).toEqual(fold(events));
+  });
+
   it("rebuilds its checkpoints when the same ledger array grows", async () => {
     const events = await sixtyMinuteLedger();
     const last = events.at(-1);
