@@ -81,6 +81,21 @@ describe("logger", () => {
     expect(value.list).toEqual([REDACTED, "keep me"]);
   });
 
+  it("redacts a secret inside an Error message and stack", () => {
+    const value = redact(
+      new Error("provider failed: sk-proj-abcdef123456"),
+    ) as { message: string; stack?: string };
+    expect(value.message).toBe("provider failed: [REDACTED]");
+    expect(value.stack ?? "").not.toContain("sk-proj");
+  });
+
+  it("redacts a secret embedded mid-message", () => {
+    const value = redact({
+      message: "Incorrect API key provided: sk-proj-abcdef123456",
+    }) as { message: string };
+    expect(value.message).toBe("Incorrect API key provided: [REDACTED]");
+  });
+
   it("serializes an Error to name, message and stack", () => {
     const sink = capture();
     const logger = createLogger({ write: sink.write });

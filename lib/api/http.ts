@@ -1,6 +1,9 @@
 /** Small server helpers shared by API routes. */
+import { createLogger } from "@/lib/logger";
 import { ContentError } from "@/lib/interview/content";
 import { LedgerError } from "@/lib/interview/store";
+
+const log = createLogger();
 
 export function json(data: unknown, status = 200): Response {
   return Response.json(data, {
@@ -115,9 +118,8 @@ export function toResponse(error: unknown): Response {
   if (error instanceof ContentError) {
     return failure(400, "invalid_request", error.message);
   }
-  return failure(
-    500,
-    "internal_error",
-    error instanceof Error ? error.message : "Unexpected error",
-  );
+  log.error("api_unhandled_error", {
+    error: error instanceof Error ? error : String(error),
+  });
+  return failure(500, "internal_error", "Unexpected error");
 }

@@ -270,6 +270,10 @@ describe("middleware", () => {
       "font-src 'self'",
     );
     expect(response?.headers.get("x-frame-options")).toBe("DENY");
+    expect(response?.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response?.headers.get("permissions-policy")).toBe(
+      "microphone=(self), camera=(), geolocation=()",
+    );
   });
 
   it("allows only self and the provider origins in the CSP", () => {

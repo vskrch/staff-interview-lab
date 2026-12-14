@@ -43,9 +43,9 @@ from [`lib/providers/capabilities.ts`](../lib/providers/capabilities.ts).
 
 ## Verification
 
-- `npm run verify`: green in 84.4 s on the main tree (limit 10 minutes); the
+- `npm run verify`: green in 86.8 s on the main tree (limit 10 minutes); the
   P0 fresh-clone run was green in 76.2 s.
-- Jest: 578 tests, 44 suites, 20 snapshots.
+- Jest: 583 tests, 45 suites, 20 snapshots.
 - Playwright: 16 tests: 12 Chromium (mocks), 2 Firefox and 2 WebKit,
   covering the P0 text flow and the P1 guided/replay/drill text flow.
 - Coverage thresholds hold: `lib/interview` 95% lines / 90% branches.

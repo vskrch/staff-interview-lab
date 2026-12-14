@@ -163,7 +163,12 @@ export function middleware(request: NextRequest): Response | undefined {
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("content-security-policy", csp);
   response.headers.set("x-frame-options", "DENY");
+  response.headers.set("x-content-type-options", "nosniff");
   response.headers.set("referrer-policy", "no-referrer");
+  response.headers.set(
+    "permissions-policy",
+    "microphone=(self), camera=(), geolocation=()",
+  );
   return response;
 }
 

@@ -32,7 +32,7 @@ Status values: `todo`, `doing`, `done`, `blocked: <reason>`, `gate: H<n>`.
 ## Needs human
 
 - H1 Real voice: after H2, run one 10-minute and one 45-minute voice session in Chrome with a real mic. Paste the Diagnostics latency report into this file and note false triggers or clipped speech. Open; blocked by H2.
-- H5 Security review: before exposing the app beyond this machine. Not needed for local, single-user use. Open.
+- H5 Security review: before exposing the app beyond this machine. Not needed for local, single-user use. Code-level evidence is in "Security review (H5 evidence)"; H5 stays open because authentication and per-user isolation do not exist. Open.
 - H4 Calibration: run `npm run calibration -- kit <ids…>` on at least 5 ended sessions, have 3 interviewers blind-score them, then `npm run calibration -- compare calibration/scores.json`. The kit omits the evaluator's scores and rationale. Open; the first run also decides whether the rubric needs v2 anchors (TD-18).
 - H2 Paid runs: set `OPENAI_API_KEY` and `PAID_TESTS_BUDGET_USD` in `.env.local` when you are ready to fund the paid voice smoke after T13b and the T14 benchmark. Open.
 - H6 TTS shutdown: `gpt-4o-mini-tts` (SPEC §12 default) shuts down 2027-01-06. The replacement is Realtime TTS, which changes the §9 server-proxied PCM path. A human must decide whether to accept that change before the shutdown; T13b re-checks the docs at build time. Open, not blocking P0.
@@ -115,6 +115,27 @@ Three independent read-only reviews (voice lifecycle, accessibility, CSP) and th
 - Debrief: 7 advisory `numbered-section-labels` (01-07 beside the dimension headings) are the intended motif, with no warning or error. History, replay, room (desktop and mobile) and setup (desktop and mobile): 0 findings. The detector refuses 404 pages, so axe remains the oracle for that shell.
 - Replay: the first full gate after this work failed `stateAt`'s 10,000-event p95 at 59.99 ms against 50 ms. It passed three isolated runs but failed twice inside the 44-worker suite, so it was treated as missing headroom, not a flake. `stateAt` re-folded the whole prefix on every scrub step; it now caches a checkpoint every 256 events (invalidated by ledger length and endpoints), folds at most 255, and returns a cloned state. A cache-invalidation test covers an appended ledger. The scrubbing test fell from about 285 ms to 22-29 ms.
 - Evidence: `npm run verify` green in 84.4 s, Jest 578/578 in 44 suites with 20 snapshots, 16/16 Playwright, build/egress/secret/annotation checks clean. Screenshots recaptured after the UI changes.
+
+## Security review (H5 evidence, post-P1)
+
+Code-level review of the exposure boundary. H5 stays open and pending: only a human can pass it, and no code change here supplies authentication or multi-user isolation.
+
+Verified:
+- The Host gate accepts only `localhost` or `127.0.0.1` with an optional port on every path; mutating `/api` requests need a matching loopback `Origin`. Tests cover the 403s and the same-origin pass.
+- CSP uses a per-request nonce and `strict-dynamic`, limits `connect-src` to self plus the provider, and sets `font-src 'self'`, `frame-ancestors 'none'`, `base-uri 'self'` and `object-src 'none'`. Dev adds `'unsafe-eval'` only.
+- `sessionId` is a UUID, `cardId` must be loaded content, and `format` is an enum before any filesystem access; client event types are allowlisted; hidden card fields never reach a client response.
+- The paid path fails closed: `npm run smoke:voice` with no `PAID_TESTS_BUDGET_USD` exits 1 before any network call.
+- No telemetry; build and e2e egress guards logged zero connections, and the client bundle secret scan is clean.
+
+Fixed in this pass:
+- The logger redacted `sk-`/`ek_` only at the start of a string and returned Error fields unredacted. It now replaces embedded tokens and sanitizes Error message and stack. `toResponse` no longer returns an unexpected error's raw message; it logs a structured, redacted `api_unhandled_error` and returns `Unexpected error`.
+- Ledger directories are created 0700 and session files 0600; a test asserts the file mode.
+- Responses set `x-content-type-options: nosniff` and `permissions-policy: microphone=(self), camera=(), geolocation=()`.
+
+Blocks exposure beyond loopback:
+- No authentication or per-user isolation; any local process can act as the user (TD-20).
+- 16 production advisories, including the critical Next 15.4.x set (TD-16).
+- No TLS, reverse-proxy hardening, rate limiting beyond the session and daily budgets, or remote observability.
 
 ## Paid spend
 

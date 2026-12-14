@@ -136,6 +136,16 @@ describe("create and append", () => {
     }
   });
 
+  it("writes the ledger owner-only", async () => {
+    const h = await setup();
+    try {
+      const mode = fs.statSync(h.store.pathFor(h.sessionId)).mode & 0o777;
+      expect(mode).toBe(0o600);
+    } finally {
+      h.cleanup();
+    }
+  });
+
   it("refuses to create the same session twice", async () => {
     const h = await setup();
     try {

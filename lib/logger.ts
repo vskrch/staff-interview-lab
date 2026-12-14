@@ -26,7 +26,7 @@ const LEVEL_RANK: Record<LogLevel, number> = {
 };
 
 const SECRET_KEY = /key|secret|token|authorization/i;
-const SECRET_VALUE = /^(?:sk-|ek_)/;
+const SECRET_INLINE = /\b(?:sk-|ek_)[A-Za-z0-9_-]{8,}\b/g;
 
 export interface LoggerOptions {
   level?: LogLevel;
@@ -43,7 +43,11 @@ export interface Logger {
 }
 
 function serializeError(error: Error): Record<string, unknown> {
-  return { name: error.name, message: error.message, stack: error.stack };
+  return {
+    name: error.name,
+    message: error.message.replace(SECRET_INLINE, REDACTED),
+    stack: error.stack?.replace(SECRET_INLINE, REDACTED),
+  };
 }
 
 /**
@@ -55,7 +59,7 @@ export function redact(
   seen: WeakSet<object> = new WeakSet(),
 ): unknown {
   if (typeof value === "string") {
-    return SECRET_VALUE.test(value) ? REDACTED : value;
+    return value.replace(SECRET_INLINE, REDACTED);
   }
   if (value instanceof Error) {
     return serializeError(value);

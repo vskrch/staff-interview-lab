@@ -165,7 +165,7 @@ export class LedgerStore {
   }
 
   private ensureDir(): void {
-    mkdirSync(this.dir, { recursive: true });
+    mkdirSync(this.dir, { recursive: true, mode: 0o700 });
   }
 
   private async withLock<T>(
@@ -304,7 +304,10 @@ export class LedgerStore {
       payload: config,
     };
     try {
-      writeFileSync(file, `${serializeEvent(started)}\n`, { flag: "wx" });
+      writeFileSync(file, `${serializeEvent(started)}\n`, {
+        flag: "wx",
+        mode: 0o600,
+      });
     } catch (error) {
       throw new LedgerError(
         409,
@@ -505,11 +508,10 @@ export class LedgerStore {
     } as SessionEvent;
 
     this.ensureDir();
-    appendFileSync(
-      this.pathFor(sessionId),
-      `${serializeEvent(event)}\n`,
-      "utf8",
-    );
+    appendFileSync(this.pathFor(sessionId), `${serializeEvent(event)}\n`, {
+      encoding: "utf8",
+      mode: 0o600,
+    });
     loaded.events.push(event);
     loaded.ids.set(event.eventId, event);
     loaded.state = applyEvent(state, event);
