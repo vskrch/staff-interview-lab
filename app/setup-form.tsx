@@ -162,7 +162,7 @@ export function SetupForm({
             </Badge>
           ) : null}
           {budget ? (
-            <p className="font-mono text-[11px] text-muted-foreground">
+            <p className="font-mono text-xs text-muted-foreground">
               Daily budget left: ${budget.availableUsd.toFixed(2)}
             </p>
           ) : null}
@@ -180,7 +180,7 @@ export function SetupForm({
       <fieldset className="flex flex-col gap-3">
         <div className="flex items-baseline justify-between">
           <legend className="label">01 / Scenario</legend>
-          <span className="font-mono text-[10px] text-muted-foreground">
+          <span className="font-mono text-[11px] text-muted-foreground">
             {cards.length} cards
           </span>
         </div>
@@ -211,7 +211,7 @@ export function SetupForm({
                     setCardId(card.id);
                   }}
                 />
-                <span className="mt-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
+                <span className="mt-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">
                   {String(index + 1).padStart(2, "0")}
                 </span>
                 <span className="min-w-0">
@@ -397,7 +397,7 @@ export function SetupForm({
       </fieldset>
 
       {selectedCard ? (
-        <div className="flex items-start gap-3 rounded-xl border border-border/70 bg-background/40 p-4">
+        <div className="flex items-start gap-3 border-l-2 border-border/70 pl-4">
           <BookOpen
             aria-hidden="true"
             className="mt-0.5 size-4 text-muted-foreground"
@@ -412,7 +412,7 @@ export function SetupForm({
       ) : null}
 
       {budget && budget.providerMode === "mock" ? (
-        <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+        <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
           Mock provider · deterministic audio and scoring · no key needed
         </p>
       ) : null}
@@ -435,7 +435,7 @@ export function SetupForm({
           </span>
           <ArrowUpRight aria-hidden="true" className="size-5" />
         </Button>
-        <p className="text-center text-[11px] text-muted-foreground">
+        <p className="text-center text-xs text-muted-foreground">
           {duration} minutes · {level} level · transcripts stay on this machine.
           Audio is not recorded.
         </p>

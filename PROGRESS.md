@@ -106,6 +106,16 @@ Three independent read-only reviews (voice lifecycle, accessibility, CSP) and th
 - Performance: the analyser block matches the VAD frame (no growing pending buffer), the tap is zero-gain, the meter updates at 20 Hz, and the whiteboard is memoized against clock/level renders.
 - Evidence: `npm run verify` green in 86.3 s — Jest 577/577 in 44 suites with 20 snapshots, 16/16 Playwright (12 Chromium, 2 Firefox, 2 WebKit), build/egress/secret/annotation checks clean. `npx playwright test --project=chromium` 12/12 after the stricter axe gate.
 
+## Design detector pass (post-P1)
+
+`impeccable detect` over the real screens on a mock dev server, at 1280x800 and 390x844. The static file scan reports 0 but undercounts; the URL scans are the evidence below.
+
+- Setup: 22 findings to 0. Every 9/10px functional label is now 11px, the privacy line and mobile budget line are 12px, the header's decorative pulsing dot is a static mark, the "On the table" card is a left rule instead of a nested card, the lime button glow is gone, and `p { text-wrap: pretty }` removes the stranded last word.
+- Room: the 2.0:1 contrast was Excalidraw's `.HintViewer`; a scoped `.HintViewer > span` color of `#4a4f45` gives 8.42:1 on the white board. The "Live canvas" and phase overlays were painted under Excalidraw's canvas and never visible; removed, since the header already carries phase and status.
+- Debrief: 7 advisory `numbered-section-labels` (01-07 beside the dimension headings) are the intended motif, with no warning or error. History, replay, room (desktop and mobile) and setup (desktop and mobile): 0 findings. The detector refuses 404 pages, so axe remains the oracle for that shell.
+- Replay: the first full gate after this work failed `stateAt`'s 10,000-event p95 at 59.99 ms against 50 ms. It passed three isolated runs but failed twice inside the 44-worker suite, so it was treated as missing headroom, not a flake. `stateAt` re-folded the whole prefix on every scrub step; it now caches a checkpoint every 256 events (invalidated by ledger length and endpoints), folds at most 255, and returns a cloned state. A cache-invalidation test covers an appended ledger. The scrubbing test fell from about 285 ms to 22-29 ms.
+- Evidence: `npm run verify` green in 84.4 s, Jest 578/578 in 44 suites with 20 snapshots, 16/16 Playwright, build/egress/secret/annotation checks clean. Screenshots recaptured after the UI changes.
+
 ## Paid spend
 
 $0.00 of `PAID_TESTS_BUDGET_USD`.

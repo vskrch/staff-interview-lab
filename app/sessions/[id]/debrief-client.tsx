@@ -194,7 +194,7 @@ function ScoreCard({
             className="grid gap-4 border-b border-border py-7 md:grid-cols-[minmax(0,1fr)_150px] md:gap-8"
           >
             <div className="flex gap-4">
-              <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
                 {String(index + 1).padStart(2, "0")}
               </span>
               <div className="min-w-0">
@@ -231,7 +231,7 @@ function ScoreCard({
                             />
                             <span>
                               &ldquo;{item.quote}&rdquo;
-                              <span className="ml-2 inline-block font-mono text-[9px] uppercase not-italic tracking-[0.14em] text-muted-foreground">
+                              <span className="ml-2 inline-block font-mono text-[11px] uppercase not-italic tracking-[0.14em] text-muted-foreground">
                                 open in replay
                               </span>
                             </span>
@@ -250,7 +250,7 @@ function ScoreCard({
                   </ul>
                 ) : null}
                 <p className="mt-4 text-xs leading-6 text-muted-foreground">
-                  <span className="font-mono text-[9px] uppercase tracking-[0.16em] text-chart-2">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.16em] text-chart-2">
                     Practise
                   </span>{" "}
                   {dimension.drill}
@@ -440,7 +440,7 @@ export function DebriefClient({
       <header className="sticky top-0 z-20 -mx-5 mb-10 flex flex-wrap items-center gap-3 border-b border-border bg-background/85 px-5 py-3 backdrop-blur-xl sm:-mx-8 sm:px-8 lg:-mx-10 lg:px-10">
         <Link
           href="/"
-          className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-foreground/80 transition-colors hover:text-primary"
+          className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-foreground/80 transition-colors hover:text-primary"
         >
           Staff Interview Lab
         </Link>
@@ -448,7 +448,7 @@ export function DebriefClient({
         <h1 className="font-display text-xl">Debrief</h1>
         <Badge variant="secondary">{view.state.status}</Badge>
         {view.state.status === "ended" && view.state.endedReason ? (
-          <span className="font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+          <span className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
             ended: {view.state.endedReason}
           </span>
         ) : null}
@@ -517,7 +517,7 @@ export function DebriefClient({
             {view.state.config.durationMin} min
           </p>
         </div>
-        <p className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+        <p className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
           <Clock3 aria-hidden="true" className="size-3.5" />
           {new Date(view.events[0]?.serverTime ?? Date.now()).toLocaleString()}
         </p>
@@ -555,7 +555,7 @@ export function DebriefClient({
         <section aria-label="Final diagram" className="mt-16">
           <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-3">
             <h2 className="font-display text-3xl">Final diagram</h2>
-            <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+            <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
               {view.state.graph?.nodes.length ?? 0} nodes ·{" "}
               {view.state.graph?.edges.length ?? 0} edges
             </p>
@@ -683,7 +683,7 @@ export function DebriefClient({
       <section aria-label="Transcript" className="mt-16">
         <div className="flex items-center justify-between border-b border-border pb-3">
           <h2 className="font-display text-3xl">Transcript</h2>
-          <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+          <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
             {transcript.length} entries
           </p>
         </div>
@@ -704,7 +704,7 @@ export function DebriefClient({
       </section>
 
       <footer className="mt-16 flex items-center justify-between border-t border-border pt-5">
-        <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
+        <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
           Staff Interview Lab · local session
         </p>
         <Link

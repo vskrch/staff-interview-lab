@@ -93,6 +93,25 @@ describe("stateAt", () => {
     }
   });
 
+  it("rebuilds its checkpoints when the same ledger array grows", async () => {
+    const events = await sixtyMinuteLedger();
+    const last = events.at(-1);
+    expect(last).toBeDefined();
+    const end = last?.sequence ?? 0;
+    const before = stateAt(events, end);
+    events.push({
+      v: 1,
+      eventId: "99999999-1111-4111-8111-111111111111",
+      sessionId: "11111111-1111-4111-8111-111111111111",
+      sequence: end + 1,
+      serverTime: "2026-12-12T10:01:00.000Z",
+      type: "provider_event",
+      payload: { kind: "usage", detail: { stage: "appended" } },
+    });
+    expect(stateAt(events, end + 1)).toEqual(fold(events));
+    expect(stateAt(events, end)).toEqual(before);
+  });
+
   it("keeps a 10,000-event scrub step under the 50 ms p95 budget", () => {
     const started = Date.parse("2026-12-12T09:00:00.000Z");
     const events: SessionEvent[] = [

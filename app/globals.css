@@ -105,6 +105,10 @@
     color-scheme: dark;
   }
 
+  p {
+    text-wrap: pretty;
+  }
+
   body {
     @apply bg-background text-foreground;
     min-height: 100vh;
@@ -186,13 +190,10 @@
   border-top: 1px solid var(--border);
 }
 
-.live-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--primary);
-  box-shadow: 0 0 0 0 rgba(216, 255, 95, 0.45);
-  animation: live-pulse 2.2s ease-out infinite;
+/* Excalidraw draws its shortcut hint on the white board in gray-40 (2:1).
+   Keep the hint, but make it readable on the paper surface. */
+[data-testid="whiteboard"] .excalidraw .HintViewer > span {
+  color: #4a4f45;
 }
 
 .wave {
@@ -232,18 +233,6 @@
   animation: fade-up 0.5s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-@keyframes live-pulse {
-  0% {
-    box-shadow: 0 0 0 0 rgba(216, 255, 95, 0.4);
-  }
-  70% {
-    box-shadow: 0 0 0 7px rgba(216, 255, 95, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(216, 255, 95, 0);
-  }
-}
-
 @keyframes wave {
   0%,
   100% {
@@ -268,7 +257,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .live-dot,
   .wave span,
   .fade-up {
     animation: none;

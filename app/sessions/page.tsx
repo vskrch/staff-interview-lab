@@ -42,7 +42,7 @@ export default function SessionsPage() {
       <header className="flex flex-wrap items-center gap-3 border-b border-border pb-5">
         <Link
           href="/"
-          className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-foreground/80 transition-colors hover:text-primary"
+          className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-foreground/80 transition-colors hover:text-primary"
         >
           Staff Interview Lab
         </Link>
@@ -61,7 +61,7 @@ export default function SessionsPage() {
         <p className="font-display max-w-lg text-4xl leading-tight sm:text-5xl">
           The record of every room you have sat in.
         </p>
-        <p className="font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+        <p className="font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
           {rows === null ? "reading ledger" : `${String(rows.length)} sessions`}
         </p>
       </div>
@@ -115,7 +115,7 @@ export default function SessionsPage() {
                   <p className="truncate text-sm font-medium group-hover:text-primary">
                     {row.cardTitle}
                   </p>
-                  <p className="font-mono text-[9px] uppercase tracking-[0.14em] text-muted-foreground">
+                  <p className="font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
                     {row.status} · {row.id.slice(0, 8)}
                   </p>
                 </div>
@@ -128,7 +128,7 @@ export default function SessionsPage() {
                 <span className="sr-only">Score: </span>
                 {row.overall === null ? "—" : `${row.overall.toFixed(1)} / 4`}
               </p>
-              <p className="flex items-center gap-1.5 pl-12 font-mono text-[10px] text-muted-foreground sm:justify-end sm:pl-0">
+              <p className="flex items-center gap-1.5 pl-12 font-mono text-[11px] text-muted-foreground sm:justify-end sm:pl-0">
                 <Clock3 aria-hidden="true" className="size-3" />
                 <span className="sr-only">Date: </span>
                 {new Date(row.date).toLocaleDateString()}

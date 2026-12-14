@@ -14,7 +14,7 @@ One user, one screen, one job: rehearse a system design interview in a room that
 | `--card`, `--popover` | `#131610`, `#171a14` | surfaces and overlays |
 | `--foreground` | `#f2efe4` | primary text |
 | `--muted-foreground` | `#a3a695` | meta text, labels, quiet rows |
-| `--primary` | `#d8ff5f` | signal: primary action, live dot, focus ring |
+| `--primary` | `#d8ff5f` | signal: primary action and focus ring |
 | `--primary-foreground` | `#101307` | text on primary |
 | `--destructive` | `#ff6b6b` | errors and unrepaired contradictions |
 | `--border`, `--input` | `#2b3025`, `#1a1e16` | hairlines and fields |
@@ -36,7 +36,7 @@ The interview room fills the viewport: a 56px minimum header, then a grid that i
 
 ## Shapes
 
-`--radius` is 0.85rem. Buttons and badges are pills (`rounded-full`); cards and the whiteboard frame are `rounded-xl`/`2xl`; inputs are `rounded-lg`. Surfaces are `.surface` (card at 92% plus a 1px border), so layering reads without shadow. The only shadow is the primary button's low lime glow; depth otherwise comes from border and background steps, not elevation.
+`--radius` is 0.85rem. Buttons and badges are pills (`rounded-full`); cards and the whiteboard frame are `rounded-xl`/`2xl`; inputs are `rounded-lg`. Surfaces are `.surface` (card at 92% plus a 1px border), so layering reads without shadow. Depth comes from border and background steps, not elevation.
 
 ## Components
 

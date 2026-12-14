@@ -173,7 +173,7 @@ export function ReplayClient({ sessionId }: { sessionId: string }) {
       <header className="sticky top-0 z-20 -mx-5 mb-8 flex flex-wrap items-center gap-3 border-b border-border bg-background/85 px-5 py-3 backdrop-blur-xl sm:-mx-8 sm:px-8">
         <Link
           href="/"
-          className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-foreground/80 transition-colors hover:text-primary"
+          className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-foreground/80 transition-colors hover:text-primary"
         >
           Staff Interview Lab
         </Link>
@@ -241,7 +241,7 @@ export function ReplayClient({ sessionId }: { sessionId: string }) {
           Last
         </Button>
       </div>
-      <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+      <p className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
         <span className="flex items-center gap-1.5">
           <AudioLines aria-hidden="true" className="size-3.5 text-primary" />
           {clock(state.activeElapsedMs)}

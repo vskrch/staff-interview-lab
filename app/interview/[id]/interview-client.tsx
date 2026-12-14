@@ -630,7 +630,7 @@ export function InterviewClient({
         <div className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
           <Link
             href="/"
-            className="font-mono text-[10px] font-semibold uppercase tracking-[0.2em] text-foreground/80 transition-colors hover:text-primary"
+            className="font-mono text-[11px] font-semibold uppercase tracking-[0.2em] text-foreground/80 transition-colors hover:text-primary"
           >
             Staff Interview Lab
           </Link>
@@ -638,7 +638,7 @@ export function InterviewClient({
             <Badge variant="outline">Mock provider</Badge>
           ) : null}
           <span className="hidden h-4 w-px bg-border sm:block" />
-          <span className="hidden font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground sm:block">
+          <span className="hidden font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground sm:block">
             {cardLabel}
           </span>
 
@@ -753,16 +753,6 @@ export function InterviewClient({
               readOnly={view.state.status === "ended"}
             />
           ) : null}
-          <div className="pointer-events-none absolute left-4 top-4 flex items-center gap-2 rounded-full border border-border bg-background/70 px-3 py-1.5 backdrop-blur-sm">
-            <span className="live-dot" />
-            <span className="font-mono text-[9px] uppercase tracking-[0.18em] text-foreground/70">
-              Live canvas
-            </span>
-          </div>
-          <div className="pointer-events-none absolute bottom-4 left-4 hidden items-center gap-2 rounded-full border border-border bg-background/70 px-3 py-1.5 font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground backdrop-blur-sm sm:flex">
-            {phaseLabel} · {view?.state.config.level ?? "senior"} ·{" "}
-            {view?.state.config.mode ?? "interview"}
-          </div>
         </section>
 
         <aside className="flex min-h-0 flex-col border-border bg-card/40 lg:border-l">
@@ -773,7 +763,7 @@ export function InterviewClient({
             <div className="min-w-0">
               <p className="text-sm font-medium">Interviewer</p>
               <p
-                className="flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground"
+                className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground"
                 aria-live="polite"
               >
                 <span
@@ -868,7 +858,7 @@ export function InterviewClient({
               ))
             )}
             {awaitingReply ? (
-              <p className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+              <p className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
                 <span className="flex gap-1">
                   <span className="size-1 animate-pulse rounded-full bg-chart-2" />
                   <span className="size-1 animate-pulse rounded-full bg-chart-2 [animation-delay:150ms]" />
@@ -973,7 +963,7 @@ export function InterviewClient({
                   Repeat
                 </Button>
               ) : null}
-              <span className="ml-auto font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
+              <span className="ml-auto font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
                 {speaking
                   ? "Audio playing"
                   : voiceKind === "live"

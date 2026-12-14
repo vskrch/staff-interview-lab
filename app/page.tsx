@@ -16,8 +16,11 @@ export default function HomePage() {
           Staff Interview Lab
         </h1>
         {mock ? <Badge variant="outline">Mock provider</Badge> : null}
-        <span className="ml-auto flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-          <span className="live-dot" />
+        <span className="ml-auto flex items-center gap-2 font-mono text-[11px] uppercase tracking-[0.18em] text-muted-foreground">
+          <span
+            aria-hidden="true"
+            className="size-1.5 rounded-full bg-primary"
+          />
           AI interviewer · voice first
         </span>
       </header>
@@ -71,7 +74,7 @@ export default function HomePage() {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2 font-mono text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
             <span>{cards.length} scenarios</span>
             <span>30 / 45 / 60 min</span>
             <span>Senior + staff</span>

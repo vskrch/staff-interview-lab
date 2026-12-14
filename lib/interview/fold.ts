@@ -257,14 +257,106 @@ export function elapsedMsAt(state: SessionState, now: Date): number {
   );
 }
 
+/**
+ * Scrub checkpoints: fold the ledger once, remembering a state every
+ * `CHECKPOINT_INTERVAL` events, so a scrub step folds at most that many.
+ * Keyed by array identity and invalidated when the ledger grows.
+ */
+const CHECKPOINT_INTERVAL = 256;
+interface Checkpoint {
+  index: number;
+  state: SessionState;
+}
+const checkpointCache = new WeakMap<
+  readonly SessionEvent[],
+  { length: number; first: string; last: string; checkpoints: Checkpoint[] }
+>();
+
+function cloneState(state: SessionState): SessionState {
+  return {
+    ...state,
+    assumptions: [...state.assumptions],
+    contradictions: state.contradictions.map((c) => ({ ...c })),
+    revealedConstraintIds: [...state.revealedConstraintIds],
+    hintLevels: { ...state.hintLevels },
+  };
+}
+
+function checkpointsFor(events: readonly SessionEvent[]): Checkpoint[] {
+  const first = events[0];
+  const last = events.at(-1);
+  if (!first || !last) throw new Error("Cannot fold an empty ledger");
+  if (first.type !== "session_started") {
+    throw new Error("The first event must be session_started");
+  }
+  const cached = checkpointCache.get(events);
+  if (
+    cached &&
+    cached.length === events.length &&
+    cached.first === first.eventId &&
+    cached.last === last.eventId
+  ) {
+    return cached.checkpoints;
+  }
+  const checkpoints: Checkpoint[] = [];
+  let state = initialState(first);
+  checkpoints.push({ index: 0, state });
+  for (let index = 1; index < events.length; index += 1) {
+    const event = events[index];
+    if (!event) break;
+    state = applyEvent(state, event);
+    if (index % CHECKPOINT_INTERVAL === 0) {
+      checkpoints.push({ index, state });
+    }
+  }
+  checkpointCache.set(events, {
+    length: events.length,
+    first: first.eventId,
+    last: last.eventId,
+    checkpoints,
+  });
+  return checkpoints;
+}
+
 /** SPEC §16.1: equals fold over the events up to and including `sequence`. */
 export function stateAt(
   events: readonly SessionEvent[],
   sequence: number,
   now?: Date,
 ): SessionState {
-  const prefix = events.filter((e) => e.sequence <= sequence);
-  return fold(prefix, now);
+  let low = 0;
+  let high = events.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    const event = events[mid];
+    if (!event) break;
+    if (event.sequence <= sequence) low = mid + 1;
+    else high = mid;
+  }
+  const end = low;
+  if (end === 0) throw new Error("Cannot fold an empty ledger");
+  const first = events[0];
+  if (!first || first.type !== "session_started") {
+    throw new Error("The first event must be session_started");
+  }
+  const checkpoints = checkpointsFor(events);
+  const firstCheckpoint = checkpoints[0];
+  if (!firstCheckpoint) throw new Error("Cannot fold an empty ledger");
+  let checkpoint = firstCheckpoint;
+  for (const candidate of checkpoints) {
+    if (candidate.index >= end) break;
+    checkpoint = candidate;
+  }
+  let state = cloneState(checkpoint.state);
+  for (let index = checkpoint.index + 1; index < end; index += 1) {
+    const event = events[index];
+    if (!event) break;
+    state = applyEvent(state, event);
+  }
+  if (now && state.status === "active") {
+    state.activeElapsedMs += Math.max(0, now.getTime() - ms(state.lastEventAt));
+  }
+  return state;
 }
 
 export function lastSequence(events: readonly SessionEvent[]): number {
