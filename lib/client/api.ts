@@ -191,7 +191,10 @@ export interface VoiceTokenView {
 }
 
 export async function voiceToken(id: string): Promise<VoiceTokenView> {
-  return request(`/api/sessions/${id}/voice-token`, { method: "POST" });
+  return request(`/api/sessions/${id}/voice-token`, {
+    method: "POST",
+    body: JSON.stringify({ clientId: getClientId() }),
+  });
 }
 
 export async function deleteSession(id: string): Promise<void> {
@@ -206,7 +209,7 @@ export async function requestHint(
 ): Promise<{ event: LedgerEvent; stored: boolean }> {
   return request(`/api/sessions/${id}/hint`, {
     method: "POST",
-    body: JSON.stringify({ eventId }),
+    body: JSON.stringify({ eventId, clientId: getClientId() }),
   });
 }
 

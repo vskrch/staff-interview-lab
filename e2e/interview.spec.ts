@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 
 const ALLOWED = "127.0.0.1";
@@ -49,6 +49,18 @@ async function expectNoSeriousAxe(
       targets: violation.nodes.map((node) => node.target),
     })),
   ).toEqual([]);
+}
+
+/** Keyboard only: press Tab until `target` is the focused element. */
+async function tabUntilFocused(page: Page, target: Locator): Promise<void> {
+  for (let index = 0; index < 20; index += 1) {
+    const focused = await target.evaluate(
+      (element) => element === document.activeElement,
+    );
+    if (focused) return;
+    await page.keyboard.press("Tab");
+  }
+  await expect(target).toBeFocused();
 }
 
 test("setup to interview to debrief", async ({ page }) => {
@@ -142,6 +154,97 @@ test("setup to interview to debrief", async ({ page }) => {
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Debrief" })).toBeVisible();
 
+  expect(foreign).toEqual([]);
+});
+
+test("the text interview runs by keyboard alone", async ({ page }) => {
+  const foreign: string[] = [];
+  await guardEgress(page, foreign);
+  await page.goto("/");
+  await expect(
+    page.getByRole("button", { name: "Start interview" }),
+  ).toBeVisible();
+
+  // Scenario: arrow keys move to the next card.
+  const checkedCard = page.locator('input[name="card"]:checked');
+  await tabUntilFocused(page, checkedCard);
+  const firstCard = await checkedCard.inputValue();
+  await page.keyboard.press("ArrowDown");
+  const secondCard = await page.evaluate(() => {
+    const active = document.activeElement as HTMLInputElement | null;
+    return active?.name === "card" ? active.value : "";
+  });
+  expect(secondCard).not.toBe(firstCard);
+  await expect(
+    page.locator(`input[name="card"][value="${secondCard}"]`),
+  ).toBeChecked();
+
+  // Format stays Interview; level Staff; clock 30 min; Text channel.
+  await tabUntilFocused(page, page.locator('input[name="mode"]:checked'));
+  await tabUntilFocused(page, page.locator('input[name="level"]:checked'));
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("radio", { name: "Staff" })).toBeChecked();
+  await tabUntilFocused(page, page.locator('input[name="duration"]:checked'));
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.locator('input[name="duration"]:checked')).toHaveValue(
+    "30",
+  );
+  await tabUntilFocused(page, page.locator('input[name="input"]:checked'));
+  await page.keyboard.press("ArrowRight");
+  await expect(page.locator('input[name="input"][value="text"]')).toBeChecked();
+  await expect(page.getByText(/30 minutes · staff level/)).toBeVisible();
+
+  const start = page.getByRole("button", { name: "Start interview" });
+  await tabUntilFocused(page, start);
+  await page.keyboard.press("Enter");
+  await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
+
+  const transcript = page.getByLabel("Transcript");
+  await expect(transcript).toContainText("Take a moment", { timeout: 20_000 });
+  const input = page.getByLabel("Your answer");
+  // A text room opens with the answer input focused.
+  await expect(input).toBeFocused();
+
+  const answers = [
+    "I would always start with an outbox table written in the same transaction.",
+    "Delivery workers pull from the outbox and call each subscriber.",
+    "A receiver dedupes on the event id, so retries are safe.",
+  ];
+  for (const [index, answer] of answers.entries()) {
+    await page.keyboard.type(answer);
+    await expect(input).toHaveValue(answer);
+    await page.keyboard.press("Enter");
+    await expect(transcript).toContainText(answer);
+    await expect(input).toHaveValue("");
+    await expect(input).toBeFocused();
+    if (index === 0) {
+      await expect(transcript).toContainText("What breaks first", {
+        timeout: 20_000,
+      });
+    }
+  }
+
+  const pause = page.getByRole("button", { name: "Pause" });
+  await tabUntilFocused(page, pause);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("paused", { exact: true })).toBeVisible();
+  const resume = page.getByRole("button", { name: "Resume" });
+  await tabUntilFocused(page, resume);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("active", { exact: true })).toBeVisible();
+
+  const end = page.getByRole("button", { name: "End", exact: true });
+  await tabUntilFocused(page, end);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await tabUntilFocused(
+    page,
+    page.getByRole("button", { name: "End session" }),
+  );
+  await page.keyboard.press("Enter");
+  await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("heading", { name: "Debrief" })).toBeVisible();
+  await expect(page.getByLabel("Transcript")).toContainText(answers[2] ?? "");
   expect(foreign).toEqual([]);
 });
 

@@ -116,6 +116,7 @@ async function postHint(
   const response = await hint(
     jsonRequest(`http://127.0.0.1:3000/api/sessions/${id}/hint`, "POST", {
       eventId,
+      clientId: CLIENT,
     }),
     params(id),
   );
@@ -251,6 +252,33 @@ describe("POST /api/sessions/:id/hint", () => {
     }
   });
 
+  it("refuses to return a stored event of another type for a reused eventId", async () => {
+    const h = install();
+    try {
+      const id = await create();
+      const rejectedId = "66666666-6666-4666-8666-666666666666";
+      await h.store.append(id, {
+        type: "decision_rejected",
+        payload: {
+          reasons: ["constraint:level:regions"],
+          raw: { utterance: "secret hidden probe text" },
+          attempt: 1,
+          usage: { costUsd: 0 },
+        },
+        origin: "server",
+        eventId: rejectedId,
+      });
+      const result = await postHint(id, rejectedId);
+      expect(result.status).toBe(409);
+      expect(result.body.error).toBe("state_conflict");
+      expect(JSON.stringify(result.body)).not.toContain(
+        "secret hidden probe text",
+      );
+    } finally {
+      h.cleanup();
+    }
+  });
+
   it("restarts at level 1 in the next phase", async () => {
     const h = install();
     try {
@@ -278,6 +306,7 @@ describe("POST /api/sessions/:id/hint", () => {
       const response = await speech(
         jsonRequest(`http://127.0.0.1:3000/api/sessions/${id}/speech`, "POST", {
           eventId: HINTS[0]!,
+          clientId: CLIENT,
         }),
         params(id),
       );

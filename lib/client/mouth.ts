@@ -5,7 +5,7 @@
  * The transport and the audio sink are injected so interruption, Repeat and the
  * three-failure cutoff are testable without a browser audio device.
  */
-import { pcm16ToFloat32 } from "@/lib/interview/pcm";
+import { createPcm16Decoder } from "@/lib/interview/pcm";
 
 export interface MouthSink {
   currentTimeMs(): number;
@@ -37,6 +37,7 @@ export class MouthController {
   constructor(
     private readonly input: {
       sessionId: string;
+      clientId: string;
       createSink: () => MouthSink;
       fetchImpl?: typeof fetch;
       hooks?: MouthHooks;
@@ -55,15 +56,16 @@ export class MouthController {
 
   private fail(message: string): void {
     this.emit("error", { stage: "speech", message });
-    this.consecutiveFailures += 1;
-    if (this.consecutiveFailures >= 3 && !this.disabled) {
+    this.sessionFailures += 1;
+    if (this.sessionFailures >= 3 && !this.disabled) {
       this.disabled = true;
-      this.emit("disabled", { failures: this.consecutiveFailures });
+      this.emit("disabled", { failures: this.sessionFailures });
       this.input.hooks?.onDisabled?.();
     }
   }
 
-  private consecutiveFailures = 0;
+  /** Failures across the session; a success does not erase them (SPEC §9). */
+  private sessionFailures = 0;
 
   /** Speak a stored interviewer turn; replaying the same id is Repeat. */
   async speak(eventId: string): Promise<boolean> {
@@ -77,7 +79,10 @@ export class MouthController {
         {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ eventId }),
+          body: JSON.stringify({
+            eventId,
+            clientId: this.input.clientId,
+          }),
         },
       );
       if (!response.ok || !response.body) {
@@ -85,6 +90,7 @@ export class MouthController {
         return false;
       }
       const reader = response.body.getReader();
+      const decoder = createPcm16Decoder();
       let cursorMs = Math.max(0, this.sink.currentTimeMs());
       let scheduledAny = false;
       for (;;) {
@@ -99,12 +105,8 @@ export class MouthController {
         }
         if (done) break;
         if (value.byteLength === 0) continue;
-        const samples = pcm16ToFloat32(
-          value.buffer.slice(
-            value.byteOffset,
-            value.byteOffset + value.byteLength,
-          ),
-        );
+        const samples = decoder.push(value);
+        if (samples.length === 0) continue;
         const atMs = Math.max(cursorMs, this.sink.currentTimeMs());
         const durationMs = this.sink.schedule(samples, atMs);
         cursorMs = atMs + durationMs;
@@ -115,7 +117,6 @@ export class MouthController {
           this.emit("audioStarted", { playedMs: 0 });
         }
       }
-      this.consecutiveFailures = 0;
       if (!scheduledAny) {
         this.playing = false;
         this.emit("audioEnded", { playedMs: 0 });
@@ -180,6 +181,7 @@ export function createWebAudioSink(): MouthSink {
   return {
     currentTimeMs: () => context.currentTime * 1000,
     schedule: (samples, atMs) => {
+      if (samples.length === 0) return 0;
       const buffer = context.createBuffer(1, samples.length, 24_000);
       buffer.copyToChannel(samples, 0);
       const source = context.createBufferSource();

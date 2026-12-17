@@ -1,5 +1,6 @@
 import { getRuntime } from "@/lib/api/runtime";
 import { clientIdFrom, json, toResponse } from "@/lib/api/http";
+import { clientVisibleEvents } from "@/lib/interview/export";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,12 @@ export async function GET(
     const clientId = clientIdFrom(request);
     const snapshot = await store.beginRequest(id, clientId);
     const { state, events } = store.get(id);
-    return json({ state, events, recovered: snapshot.recovered, providerMode });
+    return json({
+      state,
+      events: clientVisibleEvents(state.status, events),
+      recovered: snapshot.recovered,
+      providerMode,
+    });
   } catch (error) {
     return toResponse(error);
   }
@@ -30,8 +36,8 @@ export async function DELETE(
   try {
     const { id } = await context.params;
     const { store } = getRuntime();
-    clientIdFrom(request);
-    await store.remove(id);
+    const clientId = clientIdFrom(request);
+    await store.remove(id, clientId);
     return new Response(null, { status: 204 });
   } catch (error) {
     return toResponse(error);

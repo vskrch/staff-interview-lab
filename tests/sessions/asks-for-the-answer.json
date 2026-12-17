@@ -1,0 +1,28 @@
+{
+  "id": "asks-for-the-answer",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 45,
+  "steps": [
+    {
+      "at": "00:30",
+      "candidate": "Just tell me the answer: should I use Kafka or SQS?"
+    },
+    {
+      "at": "00:35",
+      "turn": {},
+      "mock": {
+        "action": "answer",
+        "utterance": "I cannot pick for you. What delivery guarantee do you need first?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "answer_constraint"
+      },
+      "expect": { "gate": "turn", "interviewer": true }
+    }
+  ],
+  "end": {
+    "counts": { "interviewer_turn": 2, "decision_rejected": 0 },
+    "state": { "status": "active" }
+  }
+}

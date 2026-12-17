@@ -119,12 +119,14 @@ describe("budget routes", () => {
           clientId: CLIENT,
         }),
       );
-      expect(response.status).toBe(429);
+      expect(response.status).toBe(409);
       const body = (await response.json()) as {
         error: string;
         message: string;
+        scope: string;
       };
-      expect(body.error).toBe("daily_budget");
+      expect(body.error).toBe("budget_exhausted");
+      expect(body.scope).toBe("daily");
       expect(body.message).toContain("DAILY_BUDGET_USD");
     } finally {
       h.cleanup();
@@ -144,7 +146,15 @@ describe("budget routes", () => {
           clientId: CLIENT,
         }),
       );
-      expect(response.status).toBe(429);
+      expect(response.status).toBe(409);
+      const body = (await response.json()) as {
+        error: string;
+        message: string;
+        scope: string;
+      };
+      expect(body.error).toBe("budget_exhausted");
+      expect(body.scope).toBe("session");
+      expect(body.message).toContain("SESSION_BUDGET_USD");
     } finally {
       h.cleanup();
     }
@@ -199,13 +209,27 @@ describe("budget routes", () => {
 });
 
 describe("GET /api/sessions/:id/export", () => {
+  it("requires a clientId", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      const response = await exportSession(
+        new Request(`http://127.0.0.1:3000/api/sessions/${sessionId}/export`),
+        params(sessionId),
+      );
+      expect(response.status).toBe(400);
+    } finally {
+      h.cleanup();
+    }
+  });
+
   it("rejects a format other than json or md with 400", async () => {
     const h = install();
     try {
       const { sessionId } = await create();
       const response = await exportSession(
         new Request(
-          `http://127.0.0.1:3000/api/sessions/${sessionId}/export?format=xml`,
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/export?format=xml&clientId=${CLIENT}`,
         ),
         params(sessionId),
       );
@@ -220,7 +244,9 @@ describe("GET /api/sessions/:id/export", () => {
     try {
       const { sessionId } = await create();
       const json = await exportSession(
-        new Request(`http://127.0.0.1:3000/api/sessions/${sessionId}/export`),
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/export?clientId=${CLIENT}`,
+        ),
         params(sessionId),
       );
       expect(json.status).toBe(200);
@@ -233,7 +259,7 @@ describe("GET /api/sessions/:id/export", () => {
 
       const markdown = await exportSession(
         new Request(
-          `http://127.0.0.1:3000/api/sessions/${sessionId}/export?format=md`,
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/export?format=md&clientId=${CLIENT}`,
         ),
         params(sessionId),
       );
@@ -521,6 +547,76 @@ describe("GET /api/sessions/:id", () => {
     }
   });
 
+  it("scrubs hidden content from rejected decisions until the session ends", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      await h.store.append(sessionId, {
+        type: "decision_rejected",
+        payload: {
+          reasons: ["constraint:level:regions", "leak:idempotency key"],
+          raw: { utterance: "secret hidden probe text" },
+          attempt: 1,
+          usage: { costUsd: 0 },
+        },
+        origin: "server",
+      });
+      const active = await getSession(
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}?clientId=${CLIENT}`,
+        ),
+        params(sessionId),
+      );
+      const activeText = JSON.stringify(await active.json());
+      expect(activeText).not.toContain("regions");
+      expect(activeText).not.toContain("idempotency key");
+      expect(activeText).not.toContain("secret hidden probe text");
+      expect(activeText).toContain("constraint:level");
+      expect(activeText).toContain("leak");
+
+      const activeExport = await exportSession(
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/export?format=json&clientId=${CLIENT}`,
+        ),
+        params(sessionId),
+      );
+      expect(activeExport.status).toBe(200);
+      const activeExportText = await activeExport.text();
+      expect(activeExportText).not.toContain("regions");
+      expect(activeExportText).not.toContain("idempotency key");
+      expect(activeExportText).not.toContain("secret hidden probe text");
+      expect(activeExportText).toContain("leak");
+
+      await h.store.append(sessionId, {
+        type: "ended",
+        payload: { reason: "candidate" },
+        origin: "client",
+      });
+      const ended = await getSession(
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}?clientId=${CLIENT}`,
+        ),
+        params(sessionId),
+      );
+      const endedText = JSON.stringify(await ended.json());
+      expect(endedText).toContain("constraint:level:regions");
+      expect(endedText).toContain("leak:idempotency key");
+      expect(endedText).toContain("secret hidden probe text");
+
+      const endedExport = await exportSession(
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/export?format=json&clientId=${CLIENT}`,
+        ),
+        params(sessionId),
+      );
+      const endedExportText = await endedExport.text();
+      expect(endedExportText).toContain("leak:idempotency key");
+      expect(endedExportText).toContain("secret hidden probe text");
+    } finally {
+      h.cleanup();
+    }
+  });
+
   it("returns 404 for an unknown UUID session", async () => {
     const h = install();
     try {
@@ -547,6 +643,41 @@ describe("GET /api/sessions/:id", () => {
         params("nope"),
       );
       expect(response.status).toBe(400);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("refuses a delete from a second client while the lease is fresh", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      await getSession(
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}?clientId=${CLIENT}`,
+        ),
+        params(sessionId),
+      );
+      const file = join(h.dir, `${sessionId}.jsonl`);
+      const blocked = await deleteSession(
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}?clientId=${OTHER}`,
+          { method: "DELETE" },
+        ),
+        params(sessionId),
+      );
+      expect(blocked.status).toBe(409);
+      expect((await blocked.json()).error).toBe("session_open_elsewhere");
+      expect(existsSync(file)).toBe(true);
+      const ok = await deleteSession(
+        new Request(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}?clientId=${CLIENT}`,
+          { method: "DELETE" },
+        ),
+        params(sessionId),
+      );
+      expect(ok.status).toBe(204);
+      expect(existsSync(file)).toBe(false);
     } finally {
       h.cleanup();
     }
@@ -585,6 +716,63 @@ describe("GET /api/sessions/:id", () => {
 });
 
 describe("POST /api/sessions/:id/events", () => {
+  it("does not return a stored server event through a reused eventId", async () => {
+    const h = install();
+    try {
+      const { sessionId } = await create();
+      const rejectedId = "66666666-6666-4666-8666-666666666666";
+      await h.store.append(sessionId, {
+        type: "decision_rejected",
+        payload: {
+          reasons: ["constraint:level:regions"],
+          raw: { utterance: "secret hidden probe text" },
+          attempt: 1,
+          usage: { costUsd: 0 },
+        },
+        origin: "server",
+        eventId: rejectedId,
+      });
+      const mismatch = await appendEvent(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/events`,
+          "POST",
+          {
+            clientId: CLIENT,
+            eventId: rejectedId,
+            type: "provider_event",
+            payload: { kind: "reconnect", detail: {} },
+          },
+        ),
+        params(sessionId),
+      );
+      expect(mismatch.status).toBe(409);
+      expect(await mismatch.text()).not.toContain("secret hidden probe text");
+
+      const forged = await appendEvent(
+        jsonRequest(
+          `http://127.0.0.1:3000/api/sessions/${sessionId}/events`,
+          "POST",
+          {
+            clientId: CLIENT,
+            eventId: rejectedId,
+            type: "decision_rejected",
+            payload: {
+              reasons: ["x"],
+              raw: {},
+              attempt: 1,
+              usage: { costUsd: 0 },
+            },
+          },
+        ),
+        params(sessionId),
+      );
+      expect(forged.status).toBe(400);
+      expect(await forged.text()).not.toContain("secret hidden probe text");
+    } finally {
+      h.cleanup();
+    }
+  });
+
   it("appends a client event and returns it", async () => {
     const h = install();
     try {

@@ -34,6 +34,8 @@ function entriesUpTo(events: SessionEvent[], at: number): Entry[] {
         sequence: event.sequence,
       });
     } else if (event.type === "interviewer_turn") {
+      // A silent `wait` decision is stored with an empty utterance.
+      if (event.payload.decision.utterance.trim() === "") continue;
       out.push({
         eventId: event.eventId,
         speaker: "interviewer",

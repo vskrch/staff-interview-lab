@@ -35,6 +35,7 @@ class FakeSink implements MouthSink {
 
 const sessionId = "11111111-1111-4111-8111-111111111111";
 const turnId = "22222222-2222-4222-8222-222222222222";
+const clientId = "33333333-3333-4333-8333-333333333333";
 
 function mouthWith(
   fetchImpl: typeof fetch,
@@ -43,6 +44,7 @@ function mouthWith(
 ) {
   const controller = new MouthController({
     sessionId,
+    clientId,
     createSink: () => sink,
     fetchImpl,
     hooks,
@@ -103,7 +105,10 @@ describe("MouthController", () => {
     const { controller } = mouthWith(fetchImpl);
     await controller.speak(turnId);
     await controller.speak(turnId);
-    expect(bodies).toEqual([{ eventId: turnId }, { eventId: turnId }]);
+    expect(bodies).toEqual([
+      { eventId: turnId, clientId },
+      { eventId: turnId, clientId },
+    ]);
     expect(controller.lastEventId).toBe(turnId);
   });
 
@@ -177,5 +182,42 @@ describe("MouthController", () => {
     expect(await controller.speak(turnId)).toBe(false);
     expect(await controller.speak(turnId)).toBe(true);
     expect(controller.disabled).toBe(false);
+  });
+
+  it("counts failures across the session, not only consecutive ones", async () => {
+    let calls = 0;
+    const fetchImpl = (() => {
+      calls += 1;
+      return calls % 2 === 1
+        ? Promise.resolve(new Response("x", { status: 500 }))
+        : Promise.resolve(new Response(streamOf([pcmBytes(240)])));
+    }) as typeof fetch;
+    const { controller } = mouthWith(fetchImpl);
+    expect(await controller.speak(turnId)).toBe(false);
+    expect(await controller.speak(turnId)).toBe(true);
+    expect(await controller.speak(turnId)).toBe(false);
+    expect(await controller.speak(turnId)).toBe(true);
+    expect(await controller.speak(turnId)).toBe(false);
+    expect(controller.disabled).toBe(true);
+  });
+
+  it("schedules every sample when a chunk ends mid-sample", async () => {
+    const bytes = new Uint8Array(6);
+    const fetchImpl = (() =>
+      Promise.resolve(
+        new Response(
+          streamOf([
+            bytes.subarray(0, 1),
+            bytes.subarray(1, 2),
+            bytes.subarray(2),
+          ]),
+        ),
+      )) as typeof fetch;
+    const { controller, sink } = mouthWith(fetchImpl);
+    await controller.speak(turnId);
+    // A one-byte chunk decodes to nothing and must not schedule an empty buffer.
+    expect(sink.scheduled.every((item) => item.samples > 0)).toBe(true);
+    const total = sink.scheduled.reduce((sum, item) => sum + item.samples, 0);
+    expect(total).toBe(3);
   });
 });

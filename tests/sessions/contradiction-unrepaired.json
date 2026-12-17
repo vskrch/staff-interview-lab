@@ -1,0 +1,57 @@
+{
+  "id": "contradiction-unrepaired",
+  "card": "webhook-delivery",
+  "level": "staff",
+  "durationMin": 45,
+  "steps": [
+    { "at": "00:30", "candidate": "The lock table is shared by every worker." },
+    {
+      "at": "00:40",
+      "candidate": "There is no shared lock; each worker locks locally."
+    },
+    {
+      "at": "00:45",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "Which one is deployed: the shared lock table or the local locks?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "contradiction",
+        "ledger": [
+          {
+            "op": "contradiction",
+            "text": "Shared lock table versus local locks",
+            "eventIds": ["$event:3", "$event:4"]
+          }
+        ]
+      },
+      "expect": { "gate": "turn", "interviewer": true }
+    },
+    {
+      "at": "01:20",
+      "candidate": "Local locks are what we run today."
+    },
+    {
+      "at": "01:25",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "What happens when two workers on different hosts take the same lock?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "consistency"
+      },
+      "expect": { "gate": "turn", "interviewer": true }
+    }
+  ],
+  "end": {
+    "counts": {
+      "interviewer_turn": 3,
+      "contradiction_flagged": 1,
+      "contradiction_repaired": 0,
+      "decision_rejected": 0
+    },
+    "state": { "status": "active", "contradictions": [{ "repaired": false }] }
+  }
+}

@@ -7,6 +7,12 @@ import { EarsConnection, EarsController } from "./ears";
 
 export const REALTIME_CALLS_URL = "https://api.openai.com/v1/realtime/calls";
 
+/** How long a "disconnected" transport gets to recover before reconnecting. */
+const DISCONNECT_GRACE_MS = 5000;
+
+/** How long the data channel has to open after the SDP answer. */
+const CHANNEL_OPEN_TIMEOUT_MS = 5000;
+
 export interface OpenAITransportOptions {
   token: string;
   model: string;
@@ -33,10 +39,20 @@ export async function connectOpenAIEars(
 
   let closed = false;
   let notified = false;
+  let ready = false;
+  let disconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearDisconnectTimer = () => {
+    if (disconnectTimer !== null) {
+      clearTimeout(disconnectTimer);
+      disconnectTimer = null;
+    }
+  };
 
   const close = () => {
     if (closed) return;
     closed = true;
+    clearDisconnectTimer();
     try {
       channel.close();
     } catch {
@@ -61,9 +77,48 @@ export async function connectOpenAIEars(
   };
 
   const notifyDisconnect = () => {
-    if (closed || notified) return;
+    if (closed || notified || !ready) return;
     notified = true;
     options.onDisconnect(handle);
+  };
+
+  const waitForOpen = (): Promise<void> => {
+    if (channel.readyState === "open") return Promise.resolve();
+    return new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const finish = (outcome: () => void) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        channel.removeEventListener("open", onOpen);
+        channel.removeEventListener("close", onClose);
+        channel.removeEventListener("error", onError);
+        outcome();
+      };
+      const onOpen = () => {
+        finish(resolve);
+      };
+      const onClose = () => {
+        finish(() => {
+          reject(
+            new Error("The transcription channel closed before it opened."),
+          );
+        });
+      };
+      const onError = () => {
+        finish(() => {
+          reject(new Error("The transcription channel failed to open."));
+        });
+      };
+      const timer = setTimeout(() => {
+        finish(() => {
+          reject(new Error("The transcription channel did not open in time."));
+        });
+      }, CHANNEL_OPEN_TIMEOUT_MS);
+      channel.addEventListener("open", onOpen);
+      channel.addEventListener("close", onClose);
+      channel.addEventListener("error", onError);
+    });
   };
 
   channel.addEventListener("message", (event) => {
@@ -88,9 +143,27 @@ export async function connectOpenAIEars(
       }),
     );
   });
+  channel.addEventListener("close", () => {
+    // A channel can close while the peer still looks connected (token expiry,
+    // the provider ending the session), which leaves the ears silently dead.
+    if (!closed) notifyDisconnect();
+  });
   peer.addEventListener("connectionstatechange", () => {
-    // "disconnected" is often transient; only a failed transport is fatal.
-    if (peer.connectionState === "failed") notifyDisconnect();
+    const state = peer.connectionState;
+    if (state === "failed" || state === "closed") {
+      clearDisconnectTimer();
+      notifyDisconnect();
+      return;
+    }
+    if (state === "disconnected") {
+      // "disconnected" is often transient; reconnect only if it persists.
+      disconnectTimer ??= setTimeout(() => {
+        disconnectTimer = null;
+        if (peer.connectionState === "disconnected") notifyDisconnect();
+      }, DISCONNECT_GRACE_MS);
+      return;
+    }
+    clearDisconnectTimer();
   });
 
   try {
@@ -117,6 +190,10 @@ export async function connectOpenAIEars(
       type: "answer",
       sdp: await response.text(),
     });
+    // A completed SDP exchange is not a usable session until the data channel
+    // opens; an early close or timeout is a failed connect attempt.
+    await waitForOpen();
+    ready = true;
     return handle;
   } catch (error) {
     close();

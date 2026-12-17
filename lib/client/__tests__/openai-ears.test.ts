@@ -3,15 +3,27 @@ import type { EarsConnection } from "../ears";
 import { connectOpenAIEars } from "../openai-ears";
 
 class FakeChannel {
-  readyState = "open";
   closed = false;
   sent: string[] = [];
   private listeners = new Map<string, ((event: { data?: string }) => void)[]>();
+
+  constructor(public readyState = "open") {}
 
   addEventListener(type: string, listener: (event: { data?: string }) => void) {
     const list = this.listeners.get(type) ?? [];
     list.push(listener);
     this.listeners.set(type, list);
+  }
+
+  removeEventListener(
+    type: string,
+    listener: (event: { data?: string }) => void,
+  ) {
+    const list = this.listeners.get(type) ?? [];
+    this.listeners.set(
+      type,
+      list.filter((entry) => entry !== listener),
+    );
   }
 
   send(data: string) {
@@ -66,6 +78,12 @@ const options = {
   model: "gpt-live-transcribe",
 };
 
+function tick(): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+}
+
 describe("connectOpenAIEars", () => {
   it("closes the peer and stops the mic when the SDP exchange fails", async () => {
     const channel = new FakeChannel();
@@ -90,7 +108,89 @@ describe("connectOpenAIEars", () => {
     expect(stop).toHaveBeenCalled();
   });
 
-  it("reports only a failed transport, carrying the connection handle", async () => {
+  it("rejects a channel that closes before it opens", async () => {
+    const channel = new FakeChannel("connecting");
+    const { peer } = fakePeer(channel);
+    const { stream, stop } = fakeStream();
+    const fetchImpl = (() =>
+      Promise.resolve(new Response("answer"))) as typeof fetch;
+    let disconnects = 0;
+    const pending = connectOpenAIEars({
+      ...options,
+      stream,
+      onTranscript: () => undefined,
+      onDisconnect: () => {
+        disconnects += 1;
+      },
+      onCommit: () => undefined,
+      peerFactory: () => peer,
+      fetchImpl,
+    });
+    await tick();
+    channel.emit("close");
+    await expect(pending).rejects.toThrow(/closed before it opened/);
+    expect(peer.close).toHaveBeenCalled();
+    expect(stop).toHaveBeenCalled();
+    expect(disconnects).toBe(0);
+  });
+
+  it("waits for the data channel to open before connecting", async () => {
+    const channel = new FakeChannel("connecting");
+    const { peer } = fakePeer(channel);
+    const { stream } = fakeStream();
+    const fetchImpl = (() =>
+      Promise.resolve(new Response("answer"))) as typeof fetch;
+    let resolved = false;
+    const pending = connectOpenAIEars({
+      ...options,
+      stream,
+      onTranscript: () => undefined,
+      onDisconnect: () => undefined,
+      onCommit: () => undefined,
+      peerFactory: () => peer,
+      fetchImpl,
+    }).then((connection) => {
+      resolved = true;
+      return connection;
+    });
+    await tick();
+    expect(resolved).toBe(false);
+    channel.readyState = "open";
+    channel.emit("open");
+    const connection = await pending;
+    expect(resolved).toBe(true);
+    expect(connection).toBeDefined();
+  });
+
+  it("rejects when the data channel never opens", async () => {
+    jest.useFakeTimers();
+    try {
+      const channel = new FakeChannel("connecting");
+      const { peer } = fakePeer(channel);
+      const { stream, stop } = fakeStream();
+      const fetchImpl = (() =>
+        Promise.resolve(new Response("answer"))) as typeof fetch;
+      const pending = connectOpenAIEars({
+        ...options,
+        stream,
+        onTranscript: () => undefined,
+        onDisconnect: () => undefined,
+        onCommit: () => undefined,
+        peerFactory: () => peer,
+        fetchImpl,
+      });
+      const assertion = expect(pending).rejects.toThrow(/did not open/);
+      for (let index = 0; index < 12; index += 1) await Promise.resolve();
+      await jest.advanceTimersByTimeAsync(5000);
+      await assertion;
+      expect(peer.close).toHaveBeenCalled();
+      expect(stop).toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("reports a failed transport immediately", async () => {
     const channel = new FakeChannel();
     const { peer, setState } = fakePeer(channel);
     const { stream } = fakeStream();
@@ -112,6 +212,64 @@ describe("connectOpenAIEars", () => {
     expect(seen).toHaveLength(0);
     setState("failed");
     expect(seen).toEqual([connection]);
+  });
+
+  it("reconnects only after a disconnected transport persists", async () => {
+    jest.useFakeTimers();
+    try {
+      const channel = new FakeChannel();
+      const { peer, setState } = fakePeer(channel);
+      const { stream } = fakeStream();
+      const seen: EarsConnection[] = [];
+      const fetchImpl = (() =>
+        Promise.resolve(new Response("answer"))) as typeof fetch;
+
+      await connectOpenAIEars({
+        ...options,
+        stream,
+        onTranscript: () => undefined,
+        onDisconnect: (handle) => seen.push(handle),
+        onCommit: () => undefined,
+        peerFactory: () => peer,
+        fetchImpl,
+      });
+
+      setState("disconnected");
+      setState("connected");
+      jest.advanceTimersByTime(10_000);
+      expect(seen).toHaveLength(0);
+
+      setState("disconnected");
+      jest.advanceTimersByTime(5_000);
+      expect(seen).toHaveLength(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("reports a closed data channel and a closed peer", async () => {
+    for (const closeWith of ["channel", "peer"] as const) {
+      const channel = new FakeChannel();
+      const { peer, setState } = fakePeer(channel);
+      const { stream } = fakeStream();
+      const seen: EarsConnection[] = [];
+      const fetchImpl = (() =>
+        Promise.resolve(new Response("answer"))) as typeof fetch;
+
+      await connectOpenAIEars({
+        ...options,
+        stream,
+        onTranscript: () => undefined,
+        onDisconnect: (handle) => seen.push(handle),
+        onCommit: () => undefined,
+        peerFactory: () => peer,
+        fetchImpl,
+      });
+
+      if (closeWith === "channel") channel.emit("close");
+      else setState("closed");
+      expect(seen).toHaveLength(1);
+    }
   });
 
   it("commits and then closes without touching the tracks twice", async () => {

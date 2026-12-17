@@ -3,7 +3,41 @@
  * as Markdown. Pure; routes only add headers.
  */
 import type { ContentBundle } from "./content";
-import type { Assessment, SessionEvent, SessionState } from "./types";
+import type {
+  Assessment,
+  SessionEvent,
+  SessionState,
+  SessionStatus,
+} from "./types";
+
+/**
+ * SPEC §11: hidden card fields stay on the server until the session ends. A
+ * rejected decision's raw model output can echo hidden probe or constraint
+ * text, and its reasons can name a constraint hidden at this level or a card
+ * leak phrase, so before the end raw is null and those reasons are generalized.
+ */
+export function clientVisibleEvents(
+  status: SessionStatus,
+  events: readonly SessionEvent[],
+): SessionEvent[] {
+  if (status === "ended") return [...events];
+  return events.map((event) => {
+    if (event.type !== "decision_rejected") return event;
+    const payload = event.payload;
+    return {
+      ...event,
+      payload: {
+        ...payload,
+        raw: null,
+        reasons: payload.reasons.map((reason) => {
+          if (reason.startsWith("constraint:level:")) return "constraint:level";
+          if (reason.startsWith("leak:")) return "leak";
+          return reason;
+        }),
+      },
+    };
+  });
+}
 
 export interface JsonExport {
   version: number;

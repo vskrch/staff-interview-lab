@@ -156,6 +156,49 @@ Rejected: invalidating a cached checkpoint after an in-place rewrite of a middle
 - The two new Playwright flows abort the first API read, assert the failure state, click `Try again` and assert the recovered rows/replay. Detector re-scan of guided, drill, history and replay at 390x844: 0 findings.
 - Evidence: `npm run verify` green in 90.3 s, 588 Jest / 45 suites / 20 snapshots, 18/18 Playwright, build/egress/secret/annotation checks clean.
 
+## Quality refinement pass (post-P1)
+
+A fresh-context reviewer subagent read the working-tree diff against SPEC §5, §6.4, §6.5, §8.1–8.2, §9, §11–§13 and §16, and a separate pass audited every SPEC §15 scripted-case theme. Every finding below was verified in code and fixed; targeted unit/integration tests, the new scripted cases and the full gate below cover the fixes (the draft-clearing change in the text room is exercised by the keyboard e2e flow rather than a dedicated unit test). No contract, budget, validator or oracle was relaxed; budget refusals now match SPEC §13 (409 `budget_exhausted`) instead of the earlier 429 shape.
+
+Scripted coverage (now 28 cases):
+- Added `strong-senior`, `strong-staff`, `vague-answer`, `contradiction-repaired`, `contradiction-unrepaired`, `ambiguous-ordering`, `asks-for-the-answer`, `prompt-injection-speech` and `sparse-session-ten-minutes`; the runner supports an `end` step (TESTING §4). Together with the existing cases, every SPEC §15 theme has a scripted case.
+- `checkin-offered-after-silence` now records a spoken check-in (`clarify` + `silence_checkin`) and a tick inside the cooldown that holds with no second brain call. Both prompt-injection cases force a rejected leak/praise/proposal decision before the safe retry. The sparse case asserts `activeElapsedMs: 600000`.
+
+Routes, privacy and voice:
+- Active GET and active JSON export project rejected-decision events (`raw: null`, generalized `constraint:level` and `leak` reasons) until the session ends; the full events return after the end for Diagnostics/replay/export.
+- Reusing an `eventId` with a different event type is 409, and client appends of server-only types stay 400, so an idempotent response can no longer read back a stored `decision_rejected` raw; the hint route applies the same type check.
+- `DELETE /api/sessions/:id` checks the client lease under the same store lock as deletion; a second tab gets 409 `session_open_elsewhere` and the ledger stays.
+- `voice-token`, `speech`, `hint` and `export` enforce `clientId` + beginRequest/lease; the API client, MouthController, runner and export links send it. Voice tokens refuse text-mode sessions (409 `not_voice`) and map unknown/malformed sessions to 404/400 without echoing raw errors.
+- Budget refusals (`POST /sessions`, `voice-token`, `speech`) return 409 `{error:"budget_exhausted", scope}`; `POST /sessions` names `SESSION_BUDGET_USD` when the session budget cannot cover the reserve.
+- `/speech` records TTS usage when the listener cancels the stream (barge-in). `MouthController` carries an odd PCM byte across chunks, skips zero-sample chunks (Web Audio rejects a zero-length buffer), and counts failures across the session rather than only consecutive ones.
+- `openai-ears` waits up to 5 s for the data channel to open before a connection counts as live, reports closed channels and persistent disconnects for reconnect, and early channel closures reject the connect attempt so they consume reconnect attempts and end in `fallback_to_text`.
+- Accepted `wait` decisions (stored as silent `interviewer_turn`s) are filtered from the interview, debrief and replay transcripts, the brain transcript and the voice auto-speak path.
+
+Ledger and turn path:
+- Cold load treats only a JSON-syntax-torn final line as a crash artifact and truncates it to the last good byte; a valid final line missing its newline is kept and terminated before the next append; valid JSON that fails envelope/schema/sequence fails closed as `ledger_corrupt` naming the line.
+- A candidate pause carrying `effectiveAt` is rejected on append (recovery only), while stored ledgers written before this rule still decode.
+- `create()` seeds the cache with `fold([started])`, so incremental state equals a cold fold even when the clock advances.
+- `assessSession` serializes check → evaluate → store per session: two racing requests make one model call and one `assessment_created`.
+- The engine discards a decision when the session pauses or ends during the brain call, and when a pause+resume lands while it waited (events after `basedOnVersion`); phase/turn appends carry an atomic `requireUninterruptedSince` guard. Every discarded or raced decision records its response usage as `provider_event{kind:"usage", detail:{stage:"decision"}}` (SPEC §12). `appendWhileActive` rethrows unexpected storage errors.
+- Evaluator diagram edge evidence respects the recorded edge direction (`forward`, `backward`, `both`, `none`).
+
+Keyboard flow:
+- A text room focuses the answer input on load; the input stays enabled while the session is active so sending keeps focus, and the draft clears before the append so text typed meanwhile starts a fresh answer (restored on failure only if nothing newer was typed).
+- Playwright `the text interview runs by keyboard alone` drives setup with Tab/arrow keys/Enter, sends 3 answers with Enter, pauses and resumes, ends through the dialog and lands on the debrief.
+
+Evidence:
+- `npm run verify` green in 91.4 s: typecheck, lint, format check, Jest 632/632 in 45 suites with 29 snapshots (coverage `lib/interview` 96.06% lines / 90.39% branches), Python oracle 5/5, `lint-cards` 12 cards clean, build under egress guard with 0 connections, bundle secret scan clean, annotation check clean, Playwright 19/19 (15 Chromium, 2 Firefox, 2 WebKit) and e2e server egress clean.
+- `npx jest tests/sessions --ci` 28 passed, 28 snapshots.
+- `PROVIDER_MODE=mock node scripts/bench.mjs` (the `npm run bench` script body) exit 0: mode mock, all 28 scripted cases replayed, metrics rejection 0%, valid action 70%, evidence drop 0%, `judgeCheck: true` with 0 judge flags and spend $0.
+- Reviewer pass: a fresh-context reviewer subagent read the working-tree diff and reported findings; targeted Jest reruns during review plus the full verify above passed. Its regression catch on `scripts/bench.mjs` (stale `effectiveAt` on candidate pauses, missing `end`/`hint` replay) is fixed.
+
+Decisions:
+- `canStart` refuses a new session unless its full session budget fits in what remains of today's budget, so one session cannot overrun `DAILY_BUDGET_USD`; this is the conservative reading of SPEC §12.
+- A discarded brain response records usage as `provider_event{kind:"usage", detail:{stage:"decision"}}` instead of leaving a billable call unaccounted (SPEC §12).
+- Cold-load repair: a JSON-syntax-torn tail is truncated; a valid final line without a newline is preserved and terminated before the next append; valid JSON failing envelope/schema/sequence fails closed as `ledger_corrupt` because it is not a torn write.
+- An accepted `wait` decision stays stored as an `interviewer_turn` with empty utterance so it advances the gate and keeps its usage, but transcript views and the voice auto-speak path treat it as silence.
+- The post-P1 [review] work for this pass was done by a fresh-context reviewer subagent plus a scripted-case audit; no human gates changed, and H1–H5 remain pending.
+
 ## Paid spend
 
 $0.00 of `PAID_TESTS_BUDGET_USD`.

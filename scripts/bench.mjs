@@ -253,14 +253,16 @@ async function replay(testCase) {
     if (step.providerEvent)
       await append(sessionId, "provider_event", step.providerEvent);
     if (step.pause) {
-      await append(sessionId, "paused", {
-        reason: step.pause,
-        ...(step.pause === "candidate"
-          ? { effectiveAt: new Date().toISOString() }
-          : {}),
-      });
+      await append(sessionId, "paused", { reason: step.pause });
     }
     if (step.resume) await append(sessionId, "resumed", {});
+    if (step.hint) {
+      await call(`/api/sessions/${sessionId}/hint`, {
+        eventId: step.hint.eventId ?? crypto.randomUUID(),
+        clientId: CLIENT,
+      });
+    }
+    if (step.end) await append(sessionId, "ended", { reason: "candidate" });
     if (step.turn) {
       calls += 1;
       // The gate's debounce is real time over HTTP; the scripted runner uses a

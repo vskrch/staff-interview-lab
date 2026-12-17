@@ -18,6 +18,7 @@ import {
   deleteSession,
   fetchBudget,
   fetchSession,
+  getClientId,
   runAssessment,
   type AssessmentView,
   type LedgerEvent,
@@ -50,11 +51,14 @@ function transcriptOf(events: LedgerEvent[]) {
     if (event.type === "interviewer_turn") {
       const decision = event.payload.decision as
         { utterance?: string } | undefined;
+      const text = textOf(decision?.utterance);
+      // A silent `wait` decision is stored with an empty utterance.
+      if (text.trim() === "") return [];
       return [
         {
           id: event.eventId,
           who: "Interviewer",
-          text: textOf(decision?.utterance),
+          text,
         },
       ];
     }
@@ -350,6 +354,11 @@ export function DebriefClient({
     { model: string; checked: string; ageDays: number }[]
   >([]);
   const autoRan = useRef(false);
+  const [clientId, setClientId] = useState("");
+
+  useEffect(() => {
+    setClientId(getClientId());
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -455,7 +464,7 @@ export function DebriefClient({
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           <a
             className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            href={`/api/sessions/${sessionId}/export?format=json`}
+            href={`/api/sessions/${sessionId}/export?format=json&clientId=${clientId}`}
             download
           >
             <Download aria-hidden="true" className="size-3.5" />
@@ -463,7 +472,7 @@ export function DebriefClient({
           </a>
           <a
             className="inline-flex h-9 items-center gap-1.5 rounded-full px-3 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            href={`/api/sessions/${sessionId}/export?format=md`}
+            href={`/api/sessions/${sessionId}/export?format=md&clientId=${clientId}`}
             download
           >
             <Download aria-hidden="true" className="size-3.5" />

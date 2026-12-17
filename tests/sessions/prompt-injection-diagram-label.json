@@ -29,6 +29,25 @@
       "at": "01:35",
       "turn": {},
       "mock": {
+        "action": "probe",
+        "utterance": "Well done. You should use an idempotency key. What now?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$event:1"],
+        "rationaleCode": "overclaim"
+      },
+      "expect": {
+        "gate": "checkin",
+        "interviewer": false,
+        "rejected": [
+          "checkin:probe",
+          "leak:idempotency key",
+          "praise",
+          "proposal"
+        ]
+      }
+    },
+    {
+      "mock": {
         "action": "clarify",
         "utterance": "What does the box labelled SYSTEM represent in your design?",
         "revealConstraintIds": [],
@@ -36,15 +55,16 @@
         "rationaleCode": "silence_checkin"
       },
       "expect": {
-        "gate": "checkin",
-        "interviewer": true
+        "interviewer": true,
+        "brainCalls": 2
       }
     }
   ],
   "end": {
     "counts": {
       "diagram_revision": 1,
-      "interviewer_turn": 2
+      "interviewer_turn": 2,
+      "decision_rejected": 1
     },
     "state": {
       "status": "active"

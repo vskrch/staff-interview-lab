@@ -1,0 +1,67 @@
+{
+  "id": "contradiction-repaired",
+  "card": "webhook-delivery",
+  "level": "staff",
+  "durationMin": 45,
+  "steps": [
+    {
+      "at": "00:30",
+      "candidate": "Retries live in memory, so a worker restart loses them."
+    },
+    {
+      "at": "00:40",
+      "candidate": "Actually the retry row is persisted in the outbox before we call the endpoint."
+    },
+    {
+      "at": "00:45",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "Which is it: retries in memory, or a persisted outbox row?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "contradiction",
+        "ledger": [
+          {
+            "op": "contradiction",
+            "text": "Retries in memory versus a persisted outbox row",
+            "eventIds": ["$event:3", "$event:4"]
+          }
+        ]
+      },
+      "expect": { "gate": "turn", "interviewer": true }
+    },
+    {
+      "at": "01:10",
+      "candidate": "The outbox row is persisted; the in-memory count is only a cache."
+    },
+    {
+      "at": "01:15",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "With the row persisted, what happens when two workers claim it at once?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "self_correction",
+        "ledger": [
+          {
+            "op": "repair",
+            "text": "Retries are persisted in the outbox",
+            "eventIds": ["$event:3", "$event:4"]
+          }
+        ]
+      },
+      "expect": { "gate": "turn", "interviewer": true }
+    }
+  ],
+  "end": {
+    "counts": {
+      "interviewer_turn": 3,
+      "contradiction_flagged": 1,
+      "contradiction_repaired": 1,
+      "decision_rejected": 0
+    },
+    "state": { "status": "active", "contradictions": [{ "repaired": true }] }
+  }
+}

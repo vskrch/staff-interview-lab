@@ -1,0 +1,25 @@
+{
+  "id": "vague-answer",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 45,
+  "steps": [
+    { "at": "00:30", "candidate": "It depends on the requirements." },
+    {
+      "at": "00:35",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "Which requirement changes the write path you would choose?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "requirement_gap"
+      },
+      "expect": { "gate": "turn", "interviewer": true }
+    }
+  ],
+  "end": {
+    "counts": { "interviewer_turn": 2, "decision_rejected": 0 },
+    "state": { "status": "active" }
+  }
+}

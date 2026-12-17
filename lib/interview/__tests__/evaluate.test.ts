@@ -232,6 +232,47 @@ describe("evidence validation", () => {
     expect(result.reasons.join(" ")).toContain("node:Not there");
   });
 
+  it("respects edge direction when validating diagram evidence", () => {
+    type DiagramEvent = Extract<SessionEvent, { type: "diagram_revision" }>;
+    const graphEvent = (
+      direction: "forward" | "backward" | "both" | "none",
+    ): DiagramEvent => ({
+      ...diagram,
+      payload: {
+        clientSeq: 4,
+        scene: [],
+        graph: {
+          nodes: [
+            { id: "n1", label: "Outbox" },
+            { id: "n2", label: "Delivery workers" },
+          ],
+          edges: [{ from: "n1", to: "n2", direction, label: "dequeue" }],
+          unknowns: [],
+        },
+      },
+    });
+    const issue = (
+      direction: "forward" | "backward" | "both" | "none",
+      from: string,
+      to: string,
+    ): string | null => {
+      const event = graphEvent(direction);
+      return evidenceIssue(
+        { eventId: event.eventId, edge: { from, to } },
+        new Map([[event.eventId, event]]),
+        [event],
+        policy,
+      );
+    };
+
+    expect(issue("forward", "Outbox", "Delivery workers")).toBeNull();
+    expect(issue("forward", "Delivery workers", "Outbox")).toContain("edge:");
+    expect(issue("backward", "Delivery workers", "Outbox")).toBeNull();
+    expect(issue("backward", "Outbox", "Delivery workers")).toContain("edge:");
+    expect(issue("both", "Delivery workers", "Outbox")).toBeNull();
+    expect(issue("none", "Outbox", "Delivery workers")).toBeNull();
+  });
+
   it("withholds a score when every evidence item is rejected", () => {
     const result = validate({
       sizing: {

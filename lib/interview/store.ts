@@ -10,6 +10,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  truncateSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -30,6 +31,7 @@ import type {
   SessionConfig,
   SessionEvent,
   SessionState,
+  SessionStatus,
   TurnDecision,
 } from "./types";
 
@@ -93,6 +95,8 @@ interface LoadedSession {
   events: SessionEvent[];
   state: SessionState;
   ids: Map<string, SessionEvent>;
+  /** The loaded file ended on a complete line with no newline; terminate it. */
+  needsNewline: boolean;
 }
 
 export interface AppendInput {
@@ -102,6 +106,16 @@ export interface AppendInput {
   payload: unknown;
   v?: number;
   origin: "client" | "server";
+  /**
+   * Server appends that must not run once the session left this status, so a
+   * pause or end landing during a slow call cannot be raced by the append.
+   */
+  requireStatus?: SessionStatus;
+  /**
+   * Reject the append if a candidate_turn, pause, resume or end landed after
+   * this sequence, checked under the same store lock as the write.
+   */
+  requireUninterruptedSince?: number;
 }
 
 export interface SessionSummary {
@@ -206,9 +220,9 @@ export class LedgerStore {
         `Session ${sessionId} was not found`,
       );
     }
-    let text: string;
+    let raw: Buffer;
     try {
-      text = readFileSync(file, "utf8");
+      raw = readFileSync(file);
     } catch (error) {
       throw new LedgerError(
         500,
@@ -216,7 +230,7 @@ export class LedgerStore {
         `Cannot read session: ${(error as Error).message}`,
       );
     }
-    const lines = text.split("\n");
+    const lines = raw.toString("utf8").split("\n");
     if (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
     if (lines.length === 0) {
       throw new LedgerError(
@@ -227,6 +241,8 @@ export class LedgerStore {
     }
     const events: SessionEvent[] = [];
     const ids = new Map<string, SessionEvent>();
+    let goodBytes = 0;
+    let truncateTo: number | null = null;
     for (let i = 0; i < lines.length; i += 1) {
       const line = lines[i];
       if (line === undefined) break;
@@ -254,14 +270,31 @@ export class LedgerStore {
         }
         events.push(event);
         ids.set(event.eventId, event);
+        goodBytes += Buffer.byteLength(line, "utf8") + 1;
       } catch (error) {
         if (last) {
+          // Only a torn JSON tail is a crash artifact worth dropping. Valid
+          // JSON that fails the envelope, schema or sequence is corruption.
+          let torn = false;
+          try {
+            JSON.parse(line);
+          } catch {
+            torn = true;
+          }
+          if (!torn) {
+            throw new LedgerError(
+              500,
+              "ledger_corrupt",
+              `Corrupt ledger ${sessionId}.jsonl at line ${String(i + 1)}: ${(error as Error).message}`,
+            );
+          }
           this.logger.warn("ledger_truncated_line_dropped", {
             sessionId,
             line: i + 1,
             reason: (error as Error).message,
           });
           lines.pop();
+          truncateTo = goodBytes;
           break;
         }
         throw new LedgerError(
@@ -278,8 +311,22 @@ export class LedgerStore {
         `Session ${sessionId} has no valid events`,
       );
     }
+    if (truncateTo !== null) {
+      // Leave the file on a clean line boundary so the next append cannot glue
+      // a new event onto the torn tail (SPEC §5 crash tolerance).
+      try {
+        truncateSync(file, truncateTo);
+      } catch (error) {
+        this.logger.warn("ledger_truncate_failed", {
+          sessionId,
+          reason: (error as Error).message,
+        });
+      }
+    }
+    const needsNewline =
+      truncateTo === null && raw.byteLength > 0 && raw.at(-1) !== 0x0a;
     const state = fold(events);
-    const loaded: LoadedSession = { events, state, ids };
+    const loaded: LoadedSession = { events, state, ids, needsNewline };
     this.cache.set(sessionId, loaded);
     return loaded;
   }
@@ -328,8 +375,11 @@ export class LedgerStore {
     }
     const loaded: LoadedSession = {
       events: [started],
-      state: fold([started], this.clock.now()),
+      // No live `now` here: the opening append advances active time from
+      // `lastEventAt`, so seeding with live time would count it twice.
+      state: fold([started]),
       ids: new Map([[started.eventId, started]]),
+      needsNewline: false,
     };
     this.cache.set(config.sessionId, loaded);
     await this.append(config.sessionId, {
@@ -411,15 +461,27 @@ export class LedgerStore {
     const eventId = input.eventId ?? randomUUID();
     assertUuid(eventId, "eventId");
 
-    const existing = ids.get(eventId);
-    if (existing) return existing;
-
     if (input.origin === "client" && !CLIENT_SET.has(input.type)) {
       throw new LedgerError(
         400,
         "invalid_request",
         `${input.type} is a server-only event type`,
       );
+    }
+
+    // Idempotent retry: the same eventId and type returns the stored event and
+    // writes nothing. A different type is a conflict, never a read of the
+    // stored event (which could be a server event the client must not see).
+    const existing = ids.get(eventId);
+    if (existing) {
+      if (existing.type !== input.type) {
+        throw new LedgerError(
+          409,
+          "state_conflict",
+          "eventId already belongs to a different event type",
+        );
+      }
+      return existing;
     }
     if (input.origin === "client" && input.type === "paused") {
       const payload = input.payload as { reason?: string };
@@ -443,6 +505,33 @@ export class LedgerStore {
     }
 
     if (
+      input.requireStatus !== undefined &&
+      state.status !== input.requireStatus
+    ) {
+      throw new LedgerError(
+        409,
+        "state_conflict",
+        `Session is ${state.status}`,
+      );
+    }
+    if (
+      input.requireUninterruptedSince !== undefined &&
+      loaded.events.some(
+        (event) =>
+          event.sequence > (input.requireUninterruptedSince ?? 0) &&
+          (event.type === "candidate_turn" ||
+            event.type === "paused" ||
+            event.type === "resumed" ||
+            event.type === "ended"),
+      )
+    ) {
+      throw new LedgerError(
+        409,
+        "state_conflict",
+        "The session moved during the decision",
+      );
+    }
+    if (
       input.expectedVersion !== undefined &&
       input.expectedVersion !== state.version
     ) {
@@ -462,6 +551,19 @@ export class LedgerStore {
           issue?.message ?? "unknown"
         }`,
       );
+    }
+    if (input.type === "paused") {
+      const payload = parsedPayload.data as EventPayloadMap["paused"];
+      // SPEC §5: effectiveAt exists only on a server recovery pause, so a new
+      // candidate pause cannot move the active-time boundary. Stored ledgers
+      // written before this rule are still decoded on load.
+      if (payload.reason !== "recovery" && payload.effectiveAt !== undefined) {
+        throw new LedgerError(
+          400,
+          "invalid_request",
+          "effectiveAt is only allowed on a recovery pause",
+        );
+      }
     }
 
     if (
@@ -520,6 +622,12 @@ export class LedgerStore {
 
     this.ensureDir();
     const file = this.pathFor(sessionId);
+    if (loaded.needsNewline) {
+      // Start the new event on its own line if the loaded file lacked a final
+      // newline; otherwise a cold reload would see both glued into one line.
+      appendFileSync(file, "\n", "utf8");
+      loaded.needsNewline = false;
+    }
     appendFileSync(file, `${serializeEvent(event)}\n`, {
       encoding: "utf8",
       mode: 0o600,
@@ -558,12 +666,28 @@ export class LedgerStore {
     return out.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   }
 
-  async remove(sessionId: string): Promise<void> {
+  async remove(sessionId: string, clientId?: string): Promise<void> {
     assertUuid(sessionId, "sessionId");
+    if (clientId !== undefined) assertUuid(clientId, "clientId");
     return this.withLock(sessionId, () => {
       const file = this.pathFor(sessionId);
       if (!existsSync(file)) {
         throw new LedgerError(404, "not_found", "Session was not found");
+      }
+      if (clientId !== undefined) {
+        const lease = this.leases.get(sessionId);
+        const now = this.clock.now().getTime();
+        if (
+          lease &&
+          lease.clientId !== clientId &&
+          now - lease.lastContact < this.leaseS * 1000
+        ) {
+          throw new LedgerError(
+            409,
+            "session_open_elsewhere",
+            "Session is open in another tab",
+          );
+        }
       }
       unlinkSync(file);
       this.cache.delete(sessionId);

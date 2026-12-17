@@ -151,6 +151,16 @@ describe("payload schemas", () => {
     },
   );
 
+  it("still decodes a stored candidate pause carrying effectiveAt", () => {
+    const line = envelope("paused", {
+      reason: "candidate",
+      effectiveAt: ISO,
+    });
+    const { event } = parseLedgerLine(line);
+    expect(event.type).toBe("paused");
+    expect(event.payload).toEqual({ reason: "candidate", effectiveAt: ISO });
+  });
+
   it("names the field of an invalid candidate turn", () => {
     const line = envelope("candidate_turn", {
       text: 7,

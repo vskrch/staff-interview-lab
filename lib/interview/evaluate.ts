@@ -93,7 +93,17 @@ function edgeMatches(graph: DiagramGraph, from: string, to: string): boolean {
     const toNames = names(edge.to);
     const forward = fromNames.includes(valueFrom) && toNames.includes(valueTo);
     const reverse = fromNames.includes(valueTo) && toNames.includes(valueFrom);
-    return forward || reverse;
+    // Evidence is directed like the arrow: only a bidirectional or undirected
+    // edge validates both orientations (SPEC §7, §8.2).
+    switch (edge.direction) {
+      case "forward":
+        return forward;
+      case "backward":
+        return reverse;
+      case "both":
+      case "none":
+        return forward || reverse;
+    }
   });
 }
 

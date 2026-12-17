@@ -1,5 +1,12 @@
 import { getRuntime } from "@/lib/api/runtime";
-import { failure, json } from "@/lib/api/http";
+import {
+  asRecord,
+  clientIdFrom,
+  failure,
+  json,
+  readJson,
+  toResponse,
+} from "@/lib/api/http";
 import { sessionCapReached } from "@/lib/interview/budget";
 import { dailySpend } from "@/lib/interview/spend";
 import { transcriptionKeywords } from "@/lib/interview/voice";
@@ -15,13 +22,19 @@ interface Params {
 }
 
 export async function POST(
-  _request: Request,
+  request: Request,
   context: Params,
 ): Promise<Response> {
   try {
     const { id } = await context.params;
     const runtime = getRuntime();
-    const state = runtime.store.state(id);
+    const body = asRecord(await readJson(request));
+    const clientId = clientIdFrom(request, body);
+    const snapshot = await runtime.store.beginRequest(id, clientId);
+    const state = snapshot.state;
+    if (state.config.input !== "voice") {
+      return failure(409, "not_voice", "This session was started in text mode");
+    }
     if (state.status === "paused") {
       return failure(409, "session_paused", "The session is paused");
     }
@@ -35,12 +48,16 @@ export async function POST(
         runtime.content.pricing.evaluatorReserveUsd,
       )
     ) {
-      return failure(429, "budget", "The session budget is spent");
+      return failure(409, "budget_exhausted", "The session budget is spent", {
+        scope: "session",
+      });
     }
     if (
       dailySpend(runtime.store, runtime.store.now()) >= runtime.dailyBudgetUsd
     ) {
-      return failure(429, "daily_budget", "Today's budget is spent");
+      return failure(409, "budget_exhausted", "Today's budget is spent", {
+        scope: "daily",
+      });
     }
     const card = runtime.content.cardsById.get(state.config.cardId);
     if (!card) {
@@ -78,8 +95,6 @@ export async function POST(
     if (error instanceof VoiceProviderError) {
       return failure(error.status, error.code, error.message);
     }
-    const message =
-      error instanceof Error ? error.message : "Voice unavailable";
-    return failure(500, "internal_error", message);
+    return toResponse(error);
   }
 }

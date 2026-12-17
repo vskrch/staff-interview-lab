@@ -1,0 +1,65 @@
+{
+  "id": "strong-senior",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 45,
+  "steps": [
+    {
+      "at": "00:30",
+      "candidate": "I would write the event and an outbox row in one transaction, then drain the outbox with a few workers."
+    },
+    {
+      "at": "00:35",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "What ordering guarantee does one outbox row per event give a single endpoint?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "consistency"
+      },
+      "expect": { "gate": "turn", "interviewer": true }
+    },
+    {
+      "at": "01:10",
+      "candidate": "Workers claim rows with a short lease, so two workers cannot send the same row twice."
+    },
+    {
+      "at": "01:15",
+      "turn": {},
+      "mock": {
+        "action": "transition",
+        "utterance": "You have the write path. What throughput do you need to plan for?",
+        "phase": "estimation",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "capacity"
+      },
+      "expect": { "gate": "turn", "interviewer": true }
+    },
+    {
+      "at": "02:00",
+      "candidate": "At peak I expect 500 events per second and each is small, so the write volume is modest."
+    },
+    {
+      "at": "02:05",
+      "turn": {},
+      "mock": {
+        "action": "answer",
+        "utterance": "That peak is before retries. How do you keep the queue from growing when endpoints are slow?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "overload"
+      },
+      "expect": { "gate": "turn", "interviewer": true }
+    }
+  ],
+  "end": {
+    "counts": {
+      "interviewer_turn": 4,
+      "decision_rejected": 0,
+      "phase_changed": 1
+    },
+    "state": { "status": "active", "phase": "estimation" }
+  }
+}

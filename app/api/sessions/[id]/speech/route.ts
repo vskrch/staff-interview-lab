@@ -1,6 +1,7 @@
 import { getRuntime } from "@/lib/api/runtime";
 import {
   asRecord,
+  clientIdFrom,
   failure,
   readJson,
   requireString,
@@ -37,7 +38,9 @@ export async function POST(
     const runtime = getRuntime();
     const body = asRecord(await readJson(request));
     const eventId = requireString(body, "eventId");
-    const state = runtime.store.state(id);
+    const clientId = clientIdFrom(request, body);
+    const snapshot = await runtime.store.beginRequest(id, clientId);
+    const state = snapshot.state;
     if (state.status === "paused") {
       return failure(409, "session_paused", "The session is paused");
     }
@@ -51,12 +54,16 @@ export async function POST(
         runtime.content.pricing.evaluatorReserveUsd,
       )
     ) {
-      return failure(429, "budget", "The session budget is spent");
+      return failure(409, "budget_exhausted", "The session budget is spent", {
+        scope: "session",
+      });
     }
     if (
       dailySpend(runtime.store, runtime.store.now()) >= runtime.dailyBudgetUsd
     ) {
-      return failure(429, "daily_budget", "Today's budget is spent");
+      return failure(409, "budget_exhausted", "Today's budget is spent", {
+        scope: "daily",
+      });
     }
     const event = runtime.store
       .events(id)
@@ -145,16 +152,31 @@ export async function POST(
       return new Response(bytes, { headers: HEADERS });
     }
     let counted = 0;
+    let recorded = false;
+    const record = async (): Promise<void> => {
+      if (recorded) return;
+      recorded = true;
+      await recordUsage(counted);
+    };
+    // The Streams runtime calls `cancel` on barge-in, but the TS lib omits it.
+    const transformer: Transformer<Uint8Array, Uint8Array> & {
+      cancel: () => Promise<void>;
+    } = {
+      transform(chunk, controller) {
+        counted += chunk.byteLength;
+        controller.enqueue(chunk);
+      },
+      async flush() {
+        await record();
+      },
+      async cancel() {
+        // A barge-in cancels the stream, so flush never runs. The audio that
+        // was generated is still billed, so record it here.
+        await record();
+      },
+    };
     const stream = upstream.body.pipeThrough(
-      new TransformStream<Uint8Array, Uint8Array>({
-        transform(chunk, controller) {
-          counted += chunk.byteLength;
-          controller.enqueue(chunk);
-        },
-        async flush() {
-          await recordUsage(counted);
-        },
-      }),
+      new TransformStream<Uint8Array, Uint8Array>(transformer),
     );
     return new Response(stream, { headers: HEADERS });
   } catch (error) {

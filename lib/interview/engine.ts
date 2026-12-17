@@ -10,7 +10,7 @@ import { costOf } from "./budget";
 import { buildContext, type TranscriptEntry } from "./context";
 import type { ContentBundle } from "./content";
 import { DECISION_JSON_SCHEMA, DECISION_SCHEMA_NAME } from "./decision-schema";
-import type { LedgerStore } from "./store";
+import { LedgerError, type AppendInput, type LedgerStore } from "./store";
 import {
   closingDecision,
   decideGate,
@@ -73,6 +73,9 @@ export function transcriptOf(
         text: event.payload.text,
       });
     } else if (event.type === "interviewer_turn") {
+      // An accepted `wait` is stored as an interviewer_turn with no utterance;
+      // it is silence, not a transcript line.
+      if (event.payload.decision.utterance.trim() === "") continue;
       out.push({
         eventId: event.eventId,
         speaker: "interviewer",
@@ -352,7 +355,12 @@ export class Engine {
 
     const first = await call();
     if (first === null) {
-      return { gate, interviewerTurn: null, ended: false };
+      return this.stoppedResult(sessionId, gate);
+    }
+    const stoppedAfterFirst = this.inactiveResult(sessionId);
+    if (stoppedAfterFirst) {
+      await this.recordDiscardedUsage(sessionId, first.usage);
+      return stoppedAfterFirst;
     }
 
     const check = (raw: unknown) =>
@@ -368,7 +376,7 @@ export class Engine {
     let accepted = check(first.object);
     let usage: Usage = first.usage;
     if (!accepted.ok) {
-      await this.store.append(sessionId, {
+      const rejected = await this.appendWhileActive(sessionId, {
         type: "decision_rejected",
         payload: {
           reasons: accepted.reasons,
@@ -378,14 +386,23 @@ export class Engine {
         },
         origin: "server",
       });
+      if (!rejected) {
+        await this.recordDiscardedUsage(sessionId, usage);
+        return this.stoppedResult(sessionId, gate);
+      }
       const second = await call(accepted.reasons);
       if (second === null) {
-        return { gate, interviewerTurn: null, ended: false };
+        return this.stoppedResult(sessionId, gate);
+      }
+      const stoppedAfterSecond = this.inactiveResult(sessionId);
+      if (stoppedAfterSecond) {
+        await this.recordDiscardedUsage(sessionId, second.usage);
+        return stoppedAfterSecond;
       }
       usage = second.usage;
       accepted = check(second.object);
       if (!accepted.ok) {
-        await this.store.append(sessionId, {
+        const rejectedAgain = await this.appendWhileActive(sessionId, {
           type: "decision_rejected",
           payload: {
             reasons: accepted.reasons,
@@ -395,12 +412,26 @@ export class Engine {
           },
           origin: "server",
         });
+        if (!rejectedAgain) {
+          await this.recordDiscardedUsage(sessionId, usage);
+          return this.stoppedResult(sessionId, gate);
+        }
         return { gate, interviewerTurn: null, ended: false };
       }
     }
 
     const latest = this.store.state(sessionId);
-    if (latest.lastCandidateSequence > basedOnVersion) {
+    const interruptedSince = this.store
+      .events(sessionId)
+      .some(
+        (event) =>
+          event.sequence > basedOnVersion &&
+          (event.type === "paused" || event.type === "resumed"),
+      );
+    if (latest.lastCandidateSequence > basedOnVersion || interruptedSince) {
+      // A newer candidate turn, pause or resume landed while the brain worked;
+      // the pre-pause answer is stale and must not be committed.
+      await this.recordDiscardedUsage(sessionId, usage);
       const now = this.now();
       const regate = decideGate(latest, policy, now, {
         candidateSpeaking: flags.candidateSpeaking,
@@ -413,7 +444,7 @@ export class Engine {
 
     const decision: TurnDecision = accepted.decision;
     if (decision.action === "transition" && decision.phase !== undefined) {
-      await this.store.append(sessionId, {
+      const changed = await this.appendWhileActive(sessionId, {
         type: "phase_changed",
         payload: {
           from: latest.phase,
@@ -421,18 +452,82 @@ export class Engine {
           reason: "decision",
         },
         origin: "server",
+        requireUninterruptedSince: basedOnVersion,
       });
+      if (!changed) {
+        await this.recordDiscardedUsage(sessionId, usage);
+        return this.stoppedResult(sessionId, gate);
+      }
     }
 
-    const interviewerTurn = await this.store.append(sessionId, {
+    const interviewerTurn = await this.appendWhileActive(sessionId, {
       type: "interviewer_turn",
       payload: { decision, basedOnVersion, usage },
       origin: "server",
+      requireUninterruptedSince: basedOnVersion,
     });
+    if (!interviewerTurn) {
+      await this.recordDiscardedUsage(sessionId, usage);
+      return this.stoppedResult(sessionId, gate);
+    }
 
     await this.appendLedgerOps(sessionId, decision);
 
     return { gate, interviewerTurn, ended: false };
+  }
+
+  /**
+   * SPEC §12: every provider call records its usage. A decision discarded by a
+   * pause, end, stale race or write conflict never becomes an interviewer turn,
+   * so its cost is recorded as a usage event instead.
+   */
+  private async recordDiscardedUsage(
+    sessionId: string,
+    usage: Usage,
+  ): Promise<void> {
+    await this.store.append(sessionId, {
+      type: "provider_event",
+      payload: { kind: "usage", detail: { stage: "decision" }, usage },
+      origin: "server",
+    });
+  }
+
+  /** Hold result when the session is paused or ended; null while active. */
+  private inactiveResult(sessionId: string): TurnResult | null {
+    const status = this.store.state(sessionId).status;
+    if (status === "active") return null;
+    return { gate: "hold", interviewerTurn: null, ended: status === "ended" };
+  }
+
+  private stoppedResult(sessionId: string, gate: GateDecision): TurnResult {
+    return (
+      this.inactiveResult(sessionId) ?? {
+        gate,
+        interviewerTurn: null,
+        ended: false,
+      }
+    );
+  }
+
+  /**
+   * Append a server event only if the session is still active at write time,
+   * so a pause or end during a slow call cannot race the append.
+   */
+  private async appendWhileActive(
+    sessionId: string,
+    input: Omit<AppendInput, "requireStatus">,
+  ): Promise<SessionEvent | null> {
+    try {
+      return await this.store.append(sessionId, {
+        ...input,
+        requireStatus: "active",
+      });
+    } catch (error) {
+      if (error instanceof LedgerError && error.code === "state_conflict") {
+        return null;
+      }
+      throw error;
+    }
   }
 
   private async appendLedgerOps(
@@ -448,11 +543,12 @@ export class Engine {
             : op.op === "contradiction"
               ? "contradiction_flagged"
               : "contradiction_repaired";
-      await this.store.append(sessionId, {
+      const appended = await this.appendWhileActive(sessionId, {
         type,
         payload: { text: op.text, eventIds: op.eventIds },
         origin: "server",
       });
+      if (!appended) return;
     }
   }
 

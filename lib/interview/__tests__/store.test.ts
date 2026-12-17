@@ -328,6 +328,82 @@ describe("create and append", () => {
     }
   });
 
+  it("rejects a different event type on an existing eventId", async () => {
+    const h = await setup();
+    try {
+      const eventId = uuid();
+      const first = await h.store.append(h.sessionId, {
+        type: "provider_event",
+        payload: { kind: "reconnect", detail: {} },
+        origin: "client",
+        eventId,
+      });
+      const cause = await h.store
+        .append(h.sessionId, {
+          type: "candidate_turn",
+          payload: {
+            text: "Reused id.",
+            source: "text",
+            startedAt: h.clock.now().toISOString(),
+            endedAt: h.clock.now().toISOString(),
+          },
+          origin: "client",
+          eventId,
+        })
+        .catch((error: unknown) => error);
+      expect(expectLedger(cause).status).toBe(409);
+      expect(h.store.events(h.sessionId).at(-1)?.eventId).toBe(first.eventId);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("rejects an append when the session moved since the decision opened", async () => {
+    const h = await setup();
+    try {
+      const before = h.store.state(h.sessionId).version;
+      await candidate(h);
+      const cause = await h.store
+        .append(h.sessionId, {
+          type: "provider_event",
+          payload: { kind: "reconnect", detail: {} },
+          origin: "server",
+          requireUninterruptedSince: before,
+        })
+        .catch((error: unknown) => error);
+      expect(expectLedger(cause).status).toBe(409);
+      const allowed = await h.store.append(h.sessionId, {
+        type: "provider_event",
+        payload: { kind: "reconnect", detail: {} },
+        origin: "server",
+        requireUninterruptedSince: before + 1,
+      });
+      expect(allowed.sequence).toBe(before + 2);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("rejects a candidate pause that carries effectiveAt", async () => {
+    const h = await setup();
+    try {
+      const cause = await h.store
+        .append(h.sessionId, {
+          type: "paused",
+          payload: {
+            reason: "candidate",
+            effectiveAt: h.clock.now().toISOString(),
+          },
+          origin: "client",
+          eventId: uuid(),
+        })
+        .catch((error: unknown) => error);
+      expect(expectLedger(cause).status).toBe(400);
+    } finally {
+      h.cleanup();
+    }
+  });
+
   it("rejects a stale diagram revision", async () => {
     const h = await setup();
     try {
@@ -439,6 +515,18 @@ describe("leases", () => {
       h.clock.advance(11_000);
       const takeover = await h.store.beginRequest(h.sessionId, uuid("dddd"));
       expect(takeover.state.sessionId).toBe(h.sessionId);
+
+      h.clock.advance(11_000);
+      const owner = uuid("cccc");
+      await h.store.beginRequest(h.sessionId, owner);
+      const blockedDelete = await h.store
+        .remove(h.sessionId, uuid("dddd"))
+        .catch((error: unknown) => error);
+      expect(expectLedger(blockedDelete).status).toBe(409);
+      expect(expectLedger(blockedDelete).code).toBe("session_open_elsewhere");
+      expect(existsSync(h.store.pathFor(h.sessionId))).toBe(true);
+      await h.store.remove(h.sessionId, owner);
+      expect(existsSync(h.store.pathFor(h.sessionId))).toBe(false);
     } finally {
       h.cleanup();
     }
@@ -478,6 +566,112 @@ describe("cold load", () => {
           (entry) => entry.message === "ledger_truncated_line_dropped",
         ),
       ).toBe(true);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("appends cleanly after dropping a truncated final line", async () => {
+    const h = await setup();
+    try {
+      await candidate(h);
+      const file = join(h.dir, `${h.sessionId}.jsonl`);
+      const text = readFileSync(file, "utf8");
+      writeFileSync(file, `${text}{"v":1,"eventId":"trunc`);
+      const fresh = new LedgerStore({ dir: h.dir, clock: h.clock });
+      expect(fresh.state(h.sessionId).sessionId).toBe(h.sessionId);
+      const appended = await fresh.append(h.sessionId, {
+        type: "provider_event",
+        payload: { kind: "reconnect", detail: {} },
+        origin: "client",
+        eventId: uuid(),
+      });
+      expect(appended.sequence).toBe(4);
+      const again = new LedgerStore({ dir: h.dir, clock: h.clock });
+      expect(again.events(h.sessionId)).toHaveLength(4);
+      expect(again.state(h.sessionId)).toEqual(fresh.state(h.sessionId));
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("matches a cold fold right after create even when the clock advances", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "store-test-"));
+    try {
+      let tick = Date.parse("2026-12-12T10:00:00.000Z");
+      const stepping = { now: () => new Date((tick += 5)) };
+      const store = new LedgerStore({
+        dir,
+        clock: stepping,
+        leaseS: 10,
+        recoveryPauseS: 30,
+      });
+      const sessionId = "99999999-9999-4999-8999-999999999999";
+      const startedEventId = "88888888-8888-4888-8888-888888888888";
+      await store.create(
+        configFor(sessionId),
+        openingDecision({
+          prompt: card.prompt,
+          policy: content.policy,
+          sessionStartedEventId: startedEventId,
+        }),
+        { startedEventId },
+      );
+      expect(store.state(sessionId)).toEqual(fold(store.events(sessionId)));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a valid final line without a newline appendable", async () => {
+    const h = await setup();
+    try {
+      await candidate(h);
+      const file = join(h.dir, `${h.sessionId}.jsonl`);
+      writeFileSync(file, readFileSync(file, "utf8").trimEnd());
+      const fresh = new LedgerStore({ dir: h.dir, clock: h.clock });
+      expect(fresh.events(h.sessionId)).toHaveLength(3);
+      const appended = await fresh.append(h.sessionId, {
+        type: "provider_event",
+        payload: { kind: "reconnect", detail: {} },
+        origin: "client",
+        eventId: uuid(),
+      });
+      expect(appended.sequence).toBe(4);
+      const again = new LedgerStore({ dir: h.dir, clock: h.clock });
+      expect(again.events(h.sessionId)).toHaveLength(4);
+      expect(again.state(h.sessionId)).toEqual(fresh.state(h.sessionId));
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("fails the load when the final line is valid JSON but not a valid event", async () => {
+    const h = await setup();
+    try {
+      const file = join(h.dir, `${h.sessionId}.jsonl`);
+      const lines = readFileSync(file, "utf8").trimEnd().split("\n");
+      lines[1] = JSON.stringify({
+        v: 1,
+        eventId: uuid(),
+        sessionId: h.sessionId,
+        sequence: 2,
+        serverTime: "2026-12-12T10:00:00.000Z",
+        type: "candidate_turn",
+        payload: { text: 7 },
+      });
+      writeFileSync(file, `${lines.join("\n")}\n`);
+      const fresh = new LedgerStore({ dir: h.dir, clock: h.clock });
+      let message = "";
+      let code = "";
+      try {
+        fresh.state(h.sessionId);
+      } catch (error) {
+        message = (error as Error).message;
+        code = (error as LedgerError).code;
+      }
+      expect(message).toContain("line 2");
+      expect(code).toBe("ledger_corrupt");
     } finally {
       h.cleanup();
     }

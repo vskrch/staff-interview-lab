@@ -55,3 +55,32 @@ export function pcm16ToFloat32(buffer: ArrayBuffer): Float32Array<ArrayBuffer> {
   }
   return samples;
 }
+
+/**
+ * Stateful PCM16 decoder for chunked network audio.
+ *
+ * A stream chunk can end inside a 16-bit sample, so an odd trailing byte is
+ * carried into the next chunk instead of being dropped (which would shift
+ * every later sample and turn the rest of the utterance into noise).
+ */
+export function createPcm16Decoder(): {
+  push(chunk: Uint8Array): Float32Array<ArrayBuffer>;
+} {
+  let leftover: Uint8Array | null = null;
+  return {
+    push(chunk: Uint8Array): Float32Array<ArrayBuffer> {
+      let bytes = chunk;
+      if (leftover) {
+        bytes = new Uint8Array(leftover.byteLength + chunk.byteLength);
+        bytes.set(leftover);
+        bytes.set(chunk, leftover.byteLength);
+        leftover = null;
+      }
+      const even = bytes.byteLength - (bytes.byteLength % 2);
+      if (even < bytes.byteLength) leftover = bytes.slice(even);
+      const copy = new Uint8Array(even);
+      copy.set(bytes.subarray(0, even));
+      return pcm16ToFloat32(copy.buffer);
+    },
+  };
+}

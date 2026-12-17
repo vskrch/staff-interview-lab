@@ -1,0 +1,49 @@
+{
+  "id": "strong-staff",
+  "card": "webhook-delivery",
+  "level": "staff",
+  "durationMin": 45,
+  "steps": [
+    {
+      "at": "00:30",
+      "candidate": "I would shard tenants across cells and give each cell its own worker pool and storage."
+    },
+    {
+      "at": "00:35",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "A cell loses its region. What happens to the tenants on it?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "failure_mode"
+      },
+      "expect": { "gate": "turn", "interviewer": true }
+    },
+    {
+      "at": "01:20",
+      "candidate": "The control plane moves those tenants to another cell and the outbox replays from the last acknowledged sequence."
+    },
+    {
+      "at": "01:25",
+      "turn": {},
+      "mock": {
+        "action": "transition",
+        "utterance": "You have the failure story. What does the API expose while a tenant moves?",
+        "phase": "deep_dive",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "api_contract"
+      },
+      "expect": { "gate": "turn", "interviewer": true }
+    }
+  ],
+  "end": {
+    "counts": {
+      "interviewer_turn": 3,
+      "decision_rejected": 0,
+      "phase_changed": 1
+    },
+    "state": { "status": "active", "phase": "deep_dive" }
+  }
+}

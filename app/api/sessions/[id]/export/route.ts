@@ -1,6 +1,10 @@
 import { getRuntime } from "@/lib/api/runtime";
-import { failure, toResponse } from "@/lib/api/http";
-import { toJson, toMarkdown } from "@/lib/interview/export";
+import { clientIdFrom, failure, toResponse } from "@/lib/api/http";
+import {
+  clientVisibleEvents,
+  toJson,
+  toMarkdown,
+} from "@/lib/interview/export";
 
 export const dynamic = "force-dynamic";
 
@@ -19,11 +23,14 @@ export async function GET(
     if (format !== "json" && format !== "md") {
       return failure(400, "invalid_request", "format must be json or md");
     }
+    const clientId = clientIdFrom(request);
+    await runtime.store.beginRequest(id, clientId);
     const state = runtime.store.state(id);
     const events = runtime.store.events(id);
+    const visible = clientVisibleEvents(state.status, events);
     const filename = `interview-${id.slice(0, 8)}.${format}`;
     if (format === "json") {
-      return Response.json(toJson(id, events, new Date()), {
+      return Response.json(toJson(id, visible, new Date()), {
         headers: {
           "cache-control": "no-store",
           "content-disposition": `attachment; filename="${filename}"`,
@@ -31,7 +38,7 @@ export async function GET(
       });
     }
     return new Response(
-      toMarkdown({ content: runtime.content, state, events }),
+      toMarkdown({ content: runtime.content, state, events: visible }),
       {
         headers: {
           "cache-control": "no-store",

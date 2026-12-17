@@ -2,8 +2,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadContent } from "../content";
-import { createEngine, Engine } from "../engine";
-import { FakeClock, LedgerStore } from "../store";
+import { createEngine, Engine, transcriptOf } from "../engine";
+import { FakeClock, LedgerError, LedgerStore } from "../store";
 import { openingDecision } from "../turn";
 import { assessSession } from "../assessment";
 import { createMockEvaluator } from "@/lib/providers/mock-evaluator";
@@ -127,6 +127,20 @@ function probeDecision(evidence: string[]) {
     evidenceEventIds: evidence,
     rationaleCode: "failure_mode",
   };
+}
+
+function usageEvents(events: SessionEvent[]) {
+  return events.flatMap((event) =>
+    event.type === "provider_event" &&
+    (event.payload as { kind?: string }).kind === "usage"
+      ? [
+          event.payload as {
+            detail?: { stage?: string };
+            usage?: { costUsd?: number };
+          },
+        ]
+      : [],
+  );
 }
 
 describe("opening", () => {
@@ -364,6 +378,39 @@ describe("turn loop", () => {
         .events(h.sessionId)
         .filter((e) => e.type === "interviewer_turn");
       expect(turns).toHaveLength(1); // only the opening
+      expect(usageEvents(h.store.events(h.sessionId))).toHaveLength(1);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("rethrows an unexpected append error instead of holding", async () => {
+    const h = setup();
+    try {
+      await createSession(h);
+      const turn = await candidate(h, "I would start with the outbox.");
+      h.clock.advance(3000);
+      const scripted = createMockTextModel([
+        probeDecision([turn.eventId]),
+        probeDecision([turn.eventId]),
+      ]);
+      const engine = new Engine({
+        content,
+        store: h.store,
+        brain: scripted,
+        now: () => h.clock.now(),
+      });
+      const append = jest.spyOn(h.store, "append");
+      append.mockRejectedValueOnce(new Error("disk full"));
+      await expect(engine.turn(h.sessionId, CLIENT, {})).rejects.toThrow(
+        "disk full",
+      );
+      append.mockRejectedValueOnce(
+        new LedgerError(500, "storage_error", "io failed"),
+      );
+      await expect(engine.turn(h.sessionId, CLIENT, {})).rejects.toThrow(
+        "io failed",
+      );
     } finally {
       h.cleanup();
     }
@@ -400,6 +447,170 @@ describe("turn loop", () => {
       const result = await h.engine.turn(h.sessionId, CLIENT, {});
       expect(result.stale ?? false).toBe(false);
       expect(result.interviewerTurn).not.toBeNull();
+    } finally {
+      h.cleanup();
+    }
+  });
+  it("discards a decision when the candidate pauses during the brain call", async () => {
+    const holder: { current?: Harness } = {};
+    const pausing: TextModel = {
+      name: "pausing",
+      generateObject: async ({ messages }) => {
+        const harness = holder.current;
+        if (!harness) throw new Error("harness not ready");
+        const text = messages.map((m) => m.content).join("\n");
+        const id = /\[([0-9a-f-]{36})\] candidate:/.exec(text)?.[1] ?? "";
+        await harness.store.append(harness.sessionId, {
+          type: "paused",
+          payload: { reason: "candidate" },
+          origin: "client",
+          eventId: nextUuid(),
+        });
+        return { object: probeDecision([id]), usage: { costUsd: 0 } };
+      },
+    };
+    const h = setup([], { brain: pausing });
+    holder.current = h;
+    try {
+      await createSession(h);
+      await candidate(h, "I would start with the outbox.");
+      h.clock.advance(3000);
+      const result = await h.engine.turn(h.sessionId, CLIENT, {});
+      expect(result.gate).toBe("hold");
+      expect(result.interviewerTurn).toBeNull();
+      expect(result.ended).toBe(false);
+      const turns = h.store
+        .events(h.sessionId)
+        .filter((e) => e.type === "interviewer_turn");
+      expect(turns).toHaveLength(1); // only the opening
+      const usage = usageEvents(h.store.events(h.sessionId));
+      expect(usage).toHaveLength(1);
+      expect(usage[0]?.detail?.stage).toBe("decision");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("discards a decision when the session ends during the brain call", async () => {
+    const holder: { current?: Harness } = {};
+    const ending: TextModel = {
+      name: "ending",
+      generateObject: async ({ messages }) => {
+        const harness = holder.current;
+        if (!harness) throw new Error("harness not ready");
+        const text = messages.map((m) => m.content).join("\n");
+        const id = /\[([0-9a-f-]{36})\] candidate:/.exec(text)?.[1] ?? "";
+        await harness.store.append(harness.sessionId, {
+          type: "ended",
+          payload: { reason: "candidate" },
+          origin: "client",
+          eventId: nextUuid(),
+        });
+        return { object: probeDecision([id]), usage: { costUsd: 0 } };
+      },
+    };
+    const h = setup([], { brain: ending });
+    holder.current = h;
+    try {
+      await createSession(h);
+      await candidate(h, "I would start with the outbox.");
+      h.clock.advance(3000);
+      const result = await h.engine.turn(h.sessionId, CLIENT, {});
+      expect(result.ended).toBe(true);
+      expect(result.interviewerTurn).toBeNull();
+      const turns = h.store
+        .events(h.sessionId)
+        .filter((e) => e.type === "interviewer_turn");
+      expect(turns).toHaveLength(1); // only the opening
+      expect(usageEvents(h.store.events(h.sessionId))).toHaveLength(1);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("discards a decision when the candidate pauses and resumes during the brain call", async () => {
+    const holder: { current?: Harness } = {};
+    const pausing: TextModel = {
+      name: "pause-resume",
+      generateObject: async ({ messages }) => {
+        const harness = holder.current;
+        if (!harness) throw new Error("harness not ready");
+        const text = messages.map((m) => m.content).join("\n");
+        const id = /\[([0-9a-f-]{36})\] candidate:/.exec(text)?.[1] ?? "";
+        await harness.store.append(harness.sessionId, {
+          type: "paused",
+          payload: { reason: "candidate" },
+          origin: "client",
+          eventId: nextUuid(),
+        });
+        await harness.store.append(harness.sessionId, {
+          type: "resumed",
+          payload: {},
+          origin: "client",
+          eventId: nextUuid(),
+        });
+        return { object: probeDecision([id]), usage: { costUsd: 0 } };
+      },
+    };
+    const h = setup([], { brain: pausing });
+    holder.current = h;
+    try {
+      await createSession(h);
+      await candidate(h, "I would start with the outbox.");
+      h.clock.advance(3000);
+      const result = await h.engine.turn(h.sessionId, CLIENT, {});
+      expect(result.stale).toBe(true);
+      expect(result.interviewerTurn).toBeNull();
+      expect(
+        h.store
+          .events(h.sessionId)
+          .filter((event) => event.type === "interviewer_turn"),
+      ).toHaveLength(1); // only the opening
+      expect(usageEvents(h.store.events(h.sessionId))).toHaveLength(1);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("does not store a rejection after the session ends mid-call", async () => {
+    const holder: { current?: Harness } = {};
+    const ending: TextModel = {
+      name: "ending-invalid",
+      generateObject: async ({ messages }) => {
+        const harness = holder.current;
+        if (!harness) throw new Error("harness not ready");
+        const text = messages.map((m) => m.content).join("\n");
+        const id = /\[([0-9a-f-]{36})\] candidate:/.exec(text)?.[1] ?? "";
+        await harness.store.append(harness.sessionId, {
+          type: "ended",
+          payload: { reason: "candidate" },
+          origin: "client",
+          eventId: nextUuid(),
+        });
+        return {
+          object: {
+            action: "probe",
+            utterance: "Well done, that's right.",
+            revealConstraintIds: [],
+            evidenceEventIds: [id],
+            rationaleCode: "overclaim",
+          },
+          usage: { costUsd: 0 },
+        };
+      },
+    };
+    const h = setup([], { brain: ending });
+    holder.current = h;
+    try {
+      await createSession(h);
+      await candidate(h, "I would start with the outbox.");
+      h.clock.advance(3000);
+      const result = await h.engine.turn(h.sessionId, CLIENT, {});
+      expect(result.ended).toBe(true);
+      const rejected = h.store
+        .events(h.sessionId)
+        .filter((e) => e.type === "decision_rejected");
+      expect(rejected).toHaveLength(0);
     } finally {
       h.cleanup();
     }
@@ -700,5 +911,56 @@ describe("time and phases", () => {
     } finally {
       h.cleanup();
     }
+  });
+});
+
+describe("transcriptOf", () => {
+  it("leaves silent wait decisions out of the transcript", () => {
+    const base = {
+      v: 1,
+      sessionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      sequence: 2,
+      serverTime: "2026-12-12T09:00:00.000Z",
+    };
+    const silent: SessionEvent = {
+      ...base,
+      eventId: "22222222-2222-4222-8222-222222222222",
+      type: "interviewer_turn",
+      payload: {
+        decision: {
+          action: "wait",
+          utterance: "",
+          revealConstraintIds: [],
+          evidenceEventIds: [],
+          rationaleCode: "silence_checkin",
+        },
+        basedOnVersion: 1,
+        usage: { costUsd: 0 },
+      },
+    };
+    const spoken: SessionEvent = {
+      ...base,
+      eventId: "33333333-3333-4333-8333-333333333333",
+      type: "interviewer_turn",
+      payload: {
+        decision: {
+          action: "probe",
+          utterance: "What breaks first?",
+          revealConstraintIds: [],
+          evidenceEventIds: ["11111111-1111-4111-8111-111111111111"],
+          rationaleCode: "failure_mode",
+        },
+        basedOnVersion: 1,
+        usage: { costUsd: 0 },
+      },
+    };
+    expect(transcriptOf([silent])).toEqual([]);
+    expect(transcriptOf([spoken])).toEqual([
+      {
+        eventId: "33333333-3333-4333-8333-333333333333",
+        speaker: "interviewer",
+        text: "What breaks first?",
+      },
+    ]);
   });
 });

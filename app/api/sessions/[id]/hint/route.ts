@@ -1,6 +1,7 @@
 import { getRuntime } from "@/lib/api/runtime";
 import {
   asRecord,
+  clientIdFrom,
   failure,
   json,
   readJson,
@@ -24,7 +25,9 @@ export async function POST(
     const runtime = getRuntime();
     const body = asRecord(await readJson(request));
     const eventId = requireString(body, "eventId");
-    const state = runtime.store.state(id);
+    const clientId = clientIdFrom(request, body);
+    const snapshot = await runtime.store.beginRequest(id, clientId);
+    const state = snapshot.state;
     if (state.config.mode !== "guided") {
       return failure(
         409,
@@ -48,7 +51,16 @@ export async function POST(
     const existing = runtime.store
       .events(id)
       .find((event) => event.eventId === eventId);
-    if (existing) return json({ event: existing, stored: true });
+    if (existing) {
+      if (existing.type !== "hint_given") {
+        return failure(
+          409,
+          "state_conflict",
+          "eventId already belongs to a different event type",
+        );
+      }
+      return json({ event: existing, stored: true });
+    }
 
     const card = runtime.content.cardsById.get(state.config.cardId);
     if (!card) {

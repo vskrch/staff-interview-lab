@@ -11,7 +11,7 @@ import {
 import { loadContent } from "../content";
 import { FakeClock, LedgerStore } from "../store";
 import { openingDecision } from "../turn";
-import type { SessionEvent } from "../types";
+import type { SessionEvent, TextModel } from "../types";
 import { createMockTextModel } from "@/lib/providers/text";
 
 const content = loadContent();
@@ -136,6 +136,52 @@ describe("assessSession", () => {
       const second = await assessSession(deps, h.sessionId, CLIENT);
       expect(second.stored).toBe(true);
       expect(evaluator.calls).toHaveLength(1);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("evaluates once when two requests race for the same session", async () => {
+    const h = await install();
+    try {
+      let calls = 0;
+      const raw = rawAssessment();
+      raw.dimensions = raw.dimensions.map((dimension) => ({
+        ...dimension,
+        evidence: [
+          {
+            eventId: h.candidate.eventId,
+            quote: "outbox in the same database",
+          },
+        ],
+      }));
+      const base = createMockTextModel([raw]);
+      const slow: TextModel = {
+        name: "slow-evaluator",
+        generateObject: async (input) => {
+          calls += 1;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          return base.generateObject(input);
+        },
+      };
+      const deps = {
+        content,
+        store: h.store,
+        evaluator: slow,
+        model: "gpt-6.2-sol",
+      };
+      const [first, second] = await Promise.all([
+        assessSession(deps, h.sessionId, CLIENT),
+        assessSession(deps, h.sessionId, CLIENT),
+      ]);
+      expect(calls).toBe(1);
+      expect([first.stored, second.stored].sort()).toEqual([false, true]);
+      expect(first.assessment.overall).toBe(second.assessment.overall);
+      expect(
+        h.store
+          .events(h.sessionId)
+          .filter((event) => event.type === "assessment_created"),
+      ).toHaveLength(1);
     } finally {
       h.cleanup();
     }

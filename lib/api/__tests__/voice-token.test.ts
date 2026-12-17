@@ -68,18 +68,20 @@ function params(id: string): { params: Promise<{ id: string }> } {
   return { params: Promise.resolve({ id }) };
 }
 
-const tokenRequest = () =>
+const tokenRequest = (body: unknown = { clientId: CLIENT }) =>
   new Request("http://127.0.0.1:3000/api/sessions/x/voice-token", {
     method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
   });
 
-async function create(): Promise<string> {
+async function create(input: "voice" | "text" = "voice"): Promise<string> {
   const response = await createSession(
     jsonRequest("http://127.0.0.1:3000/api/sessions", {
       cardId: "webhook-delivery",
       level: "senior",
       durationMin: 45,
-      input: "voice",
+      input,
       clientId: CLIENT,
     }),
   );
@@ -178,6 +180,49 @@ describe("POST /api/sessions/:id/voice-token", () => {
     }
   });
 
+  it("refuses a text-mode session", async () => {
+    const h = install();
+    try {
+      const id = await create("text");
+      const response = await voiceToken(tokenRequest(), params(id));
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({
+        error: "not_voice",
+      });
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("requires a clientId", async () => {
+    const h = install();
+    try {
+      const id = await create();
+      const response = await voiceToken(tokenRequest({}), params(id));
+      expect(response.status).toBe(400);
+      await expect(response.json()).resolves.toMatchObject({
+        error: "invalid_request",
+      });
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("maps an unknown session to 404 and a malformed id to 400", async () => {
+    const h = install();
+    try {
+      const missing = await voiceToken(
+        tokenRequest(),
+        params("99999999-9999-4999-8999-999999999999"),
+      );
+      expect(missing.status).toBe(404);
+      const malformed = await voiceToken(tokenRequest(), params("not-a-uuid"));
+      expect(malformed.status).toBe(400);
+    } finally {
+      h.cleanup();
+    }
+  });
+
   it("refuses while paused", async () => {
     const h = install();
     try {
@@ -224,8 +269,11 @@ describe("POST /api/sessions/:id/voice-token", () => {
       const id = await create();
       h.runtime.sessionBudgetUsd = 0.04;
       const response = await voiceToken(tokenRequest(), params(id));
-      expect(response.status).toBe(429);
-      await expect(response.json()).resolves.toMatchObject({ error: "budget" });
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject({
+        error: "budget_exhausted",
+        scope: "session",
+      });
     } finally {
       h.cleanup();
     }
@@ -237,9 +285,10 @@ describe("POST /api/sessions/:id/voice-token", () => {
       const id = await create();
       h.runtime.dailyBudgetUsd = 0;
       const response = await voiceToken(tokenRequest(), params(id));
-      expect(response.status).toBe(429);
+      expect(response.status).toBe(409);
       await expect(response.json()).resolves.toMatchObject({
-        error: "daily_budget",
+        error: "budget_exhausted",
+        scope: "daily",
       });
     } finally {
       h.cleanup();

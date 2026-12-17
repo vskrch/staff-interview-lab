@@ -32,6 +32,7 @@ import {
   ApiError,
   appendEvent,
   fetchSession,
+  getClientId,
   requestHint,
   runTurn,
   voiceToken,
@@ -76,10 +77,13 @@ function transcriptOf(events: LedgerEvent[]): Entry[] {
     } else if (event.type === "interviewer_turn") {
       const decision = event.payload.decision as
         { utterance?: string } | undefined;
+      const text = textOf(decision?.utterance);
+      // A silent `wait` decision is stored with an empty utterance.
+      if (text.trim() === "") continue;
       out.push({
         eventId: event.eventId,
         speaker: "interviewer",
-        text: textOf(decision?.utterance),
+        text,
         kind: "turn",
       });
     } else if (event.type === "hint_given") {
@@ -192,6 +196,17 @@ export function InterviewClient({
     void refresh();
   }, [refresh]);
 
+  // Keyboard-first: a text room opens with the answer input focused, so the
+  // whole flow runs without Tab-ing through the whiteboard first.
+  const focusedOnLoad = useRef(false);
+  useEffect(() => {
+    if (focusedOnLoad.current || !view) return;
+    focusedOnLoad.current = true;
+    if (view.state.config.input === "text" && view.state.status === "active") {
+      inputRef.current?.focus();
+    }
+  }, [view]);
+
   const status = view?.state.status ?? "active";
 
   const tick = useCallback(async () => {
@@ -248,6 +263,9 @@ export function InterviewClient({
   async function send() {
     const text = draft.trim();
     if (text === "" || busy || !view) return;
+    // Clear before awaiting so text typed while the append is in flight starts
+    // a fresh draft instead of appending to the already-sent answer.
+    setDraft("");
     setBusy(true);
     try {
       await appendWithRetry("candidate_turn", {
@@ -256,9 +274,10 @@ export function InterviewClient({
         startedAt: new Date().toISOString(),
         endedAt: new Date().toISOString(),
       });
-      setDraft("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not send");
+      // Restore the failed text only if nothing newer has been typed.
+      setDraft((current) => (current === "" ? text : current));
     } finally {
       setBusy(false);
     }
@@ -325,6 +344,7 @@ export function InterviewClient({
     if (!mouthRef.current) {
       mouthRef.current = new MouthController({
         sessionId,
+        clientId: getClientId(),
         createSink: () => createWebAudioSink(),
         hooks: {
           onEvent: (kind) => {
@@ -549,7 +569,12 @@ export function InterviewClient({
       .reverse()
       .find(
         (event) =>
-          (event.type === "interviewer_turn" || event.type === "hint_given") &&
+          (event.type === "hint_given" ||
+            (event.type === "interviewer_turn" &&
+              textOf(
+                (event.payload.decision as { utterance?: string } | undefined)
+                  ?.utterance,
+              ).trim() !== "")) &&
           event.sequence > speakFromRef.current,
       );
     if (!next || spokenRef.current.has(next.eventId)) return;
@@ -933,7 +958,9 @@ export function InterviewClient({
                   }
                   setDraft(event.target.value);
                 }}
-                disabled={busy || status !== "active"}
+                // Stays enabled while active (SPEC §14) so sending never drops
+                // keyboard focus; `busy` only blocks the submit itself.
+                disabled={status !== "active"}
               />
               <Button
                 type="submit"

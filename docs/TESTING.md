@@ -8,7 +8,7 @@ How the [SPEC](SPEC.md) gets proven: test layers, tools, conventions, coverage t
  Human gates (H1, H3, H4)    real mic, card realism, calibration           by hand
  Paid (T13b smoke, bench)    real models, metrics against SPEC §15 targets  budgeted, opt-in
  E2E (Playwright)            full flows on mocks against `next start`       about 20 flows, under 5 min
- Scripted sessions           15+ cases (19+ after P1), real routes, store   under 30 s
+ Scripted sessions           28 cases (15+ required), real routes, store    under 30 s
  Integration (Jest)          route handlers, store on temp dirs, adapters   about 100, under 30 s
  Unit (Jest + Python oracle) pure lib/interview logic and shared vectors    about 300, under 15 s
 ```
@@ -83,6 +83,7 @@ The release report includes the full coverage summary. A threshold drops only th
 - `advance`: move the clock.
 - `turn`: call `/turn` with the given flags, consuming the next `mock` decision if the gate opens.
 - `hint`: call the hint route (guided sessions, SPEC §16.2).
+- `end`: the candidate ends the session (reason `candidate`).
 
 **Session fields:** `mode` (default `interview`), and `focus` for drills, as in the session config.
 

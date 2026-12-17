@@ -239,6 +239,31 @@ function priced(usage: Usage, model: string, content: ContentBundle): Usage {
   };
 }
 
+const assessmentLocks = new WeakMap<object, Map<string, Promise<void>>>();
+
+/** One evaluator run per session at a time, across concurrent requests. */
+function withAssessmentLock<T>(
+  store: object,
+  sessionId: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  let locks = assessmentLocks.get(store);
+  if (!locks) {
+    locks = new Map<string, Promise<void>>();
+    assessmentLocks.set(store, locks);
+  }
+  const previous = locks.get(sessionId) ?? Promise.resolve();
+  const run = previous.then(fn, fn);
+  locks.set(
+    sessionId,
+    run.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+  return run;
+}
+
 /**
  * Runs (or returns) the assessment for an ended session. Throws
  * `AssessmentError` with a SPEC §13-style status for bad states.
@@ -249,6 +274,17 @@ export async function assessSession(
   clientId: string,
 ): Promise<AssessResult> {
   await deps.store.beginRequest(sessionId, clientId);
+  // Serialize check -> evaluate -> append so concurrent requests pay once; the
+  // waiter re-reads state and returns the stored assessment (SPEC §8.1).
+  return withAssessmentLock(deps.store, sessionId, () =>
+    assessLocked(deps, sessionId),
+  );
+}
+
+async function assessLocked(
+  deps: AssessDeps,
+  sessionId: string,
+): Promise<AssessResult> {
   const state = deps.store.state(sessionId);
   if (state.assessment) {
     return {

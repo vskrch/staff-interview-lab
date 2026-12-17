@@ -1,4 +1,9 @@
-import { pcm16ToFloat32, scheduleChunks, totalDurationMs } from "../pcm";
+import {
+  createPcm16Decoder,
+  pcm16ToFloat32,
+  scheduleChunks,
+  totalDurationMs,
+} from "../pcm";
 
 function pcm16(values: number[]): ArrayBuffer {
   const buffer = new ArrayBuffer(values.length * 2);
@@ -124,5 +129,36 @@ describe("pcm16ToFloat32", () => {
     const samples = pcm16ToFloat32(buffer);
     expect(samples).toHaveLength(1);
     expect(samples[0]).toBeCloseTo(0.5, 12);
+  });
+});
+
+describe("createPcm16Decoder", () => {
+  it("carries a half sample across chunk boundaries", () => {
+    const bytes = new Uint8Array(pcm16([1000, -2000, 3000]));
+    const decoder = createPcm16Decoder();
+
+    const first = decoder.push(bytes.subarray(0, 3));
+    expect(Array.from(first)).toEqual([1000 / 32768]);
+
+    const second = decoder.push(bytes.subarray(3));
+    expect(Array.from(second)).toEqual([-2000 / 32768, 3000 / 32768]);
+  });
+
+  it("decodes the same samples however the stream is split", () => {
+    const values = [0, 16384, -16384, 32767, -32768, 1234];
+    const bytes = new Uint8Array(pcm16(values));
+    const whole = pcm16ToFloat32(bytes.buffer);
+
+    for (const split of [1, 3, 5]) {
+      const decoder = createPcm16Decoder();
+      const parts = [
+        decoder.push(bytes.subarray(0, split)),
+        decoder.push(bytes.subarray(split)),
+      ];
+      const joined = new Float32Array(
+        parts.flatMap((part) => Array.from(part)),
+      );
+      expect(Array.from(joined)).toEqual(Array.from(whole));
+    }
   });
 });

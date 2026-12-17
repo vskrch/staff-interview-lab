@@ -92,16 +92,16 @@ The rubric is intentionally **uncalibrated** until human gate H4: the debrief sa
 npm run verify
 ```
 
-The last run on this tree: **green in 90.3 s**.
+The last run on this tree: **green in 91.4 s**.
 
 - Typecheck, ESLint and Prettier check.
-- Jest: **588 tests, 45 suites, 20 snapshots**.
+- Jest: **632 tests, 45 suites, 29 snapshots**.
 - Python policy oracle: 5 tests.
 - 12 content cards lint clean.
 - Next production build under an egress guard: no outbound connections.
 - Client-bundle secret scan: clean.
 - Annotation check: clean.
-- Playwright: **18 tests** — 14 Chromium flows on mocks, plus the text and P1 flows on Firefox and WebKit.
+- Playwright: **19 tests** — 15 Chromium flows on mocks, plus the text and P1 flows on Firefox and WebKit.
 - E2E server: no outbound connections.
 
 Useful subsets:
@@ -159,7 +159,7 @@ content/             cards, rubric, policy, prompts, pricing and voice knobs
 lib/interview/       pure policy, fold, graph, evidence, budget and drill logic
 lib/providers/       mock and OpenAI adapters
 lib/client/          Ears, Mouth, mic monitor and the typed API client
-tests/sessions/      19 scripted sessions
+tests/sessions/      28 scripted sessions
 e2e/                 Playwright flows and axe checks
 scripts/             verify, egress, secret scan, benchmark, calibration, screenshots
 docs/                SPEC, PLAN, DESIGN, ADRs, reference oracle, release report

@@ -68,7 +68,10 @@ function params(id: string): { params: Promise<{ id: string }> } {
 }
 
 const speak = (eventId: string) =>
-  jsonRequest("http://127.0.0.1:3000/api/sessions/x/speech", { eventId });
+  jsonRequest("http://127.0.0.1:3000/api/sessions/x/speech", {
+    eventId,
+    clientId: CLIENT,
+  });
 
 async function create(): Promise<string> {
   const response = await createSession(
@@ -204,6 +207,31 @@ describe("POST /api/sessions/:id/speech", () => {
     }
   });
 
+  it("refuses when the session or daily budget is spent", async () => {
+    const h = install();
+    try {
+      const id = await create();
+      const turn = openingTurn(h, id);
+      h.runtime.sessionBudgetUsd = 0.04;
+      const session = await speech(speak(turn.eventId), params(id));
+      expect(session.status).toBe(409);
+      await expect(session.json()).resolves.toMatchObject({
+        error: "budget_exhausted",
+        scope: "session",
+      });
+      h.runtime.sessionBudgetUsd = 3;
+      h.runtime.dailyBudgetUsd = 0;
+      const daily = await speech(speak(turn.eventId), params(id));
+      expect(daily.status).toBe(409);
+      await expect(daily.json()).resolves.toMatchObject({
+        error: "budget_exhausted",
+        scope: "daily",
+      });
+    } finally {
+      h.cleanup();
+    }
+  });
+
   it("needs OPENAI_API_KEY in live mode", async () => {
     const h = install();
     try {
@@ -255,6 +283,47 @@ describe("POST /api/sessions/:id/speech", () => {
         usage?: { audioSeconds?: number; costUsd?: number };
       };
       expect(payload.usage?.audioSeconds).toBeCloseTo(1, 6);
+      expect(payload.usage?.costUsd).toBeGreaterThan(0);
+    } finally {
+      spy.mockRestore();
+      h.cleanup();
+    }
+  });
+
+  it("records usage when the listener cancels the stream", async () => {
+    const h = install();
+    const spy = jest.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array(24_000));
+            controller.enqueue(new Uint8Array(24_000));
+            controller.close();
+          },
+        }),
+        { status: 200, headers: { "content-type": "audio/pcm" } },
+      ),
+    );
+    try {
+      const id = await create();
+      const turn = openingTurn(h, id);
+      h.runtime.providerMode = "live";
+      h.runtime.apiKey = "sk-test-key";
+      const response = await speech(speak(turn.eventId), params(id));
+      const reader = response.body!.getReader();
+      await reader.read();
+      await reader.cancel();
+      const usage = h.runtime.store
+        .events(id)
+        .find(
+          (event) =>
+            event.type === "provider_event" &&
+            (event.payload as { kind?: string }).kind === "usage",
+        );
+      const payload = usage?.payload as {
+        usage?: { audioSeconds?: number; costUsd?: number };
+      };
+      expect(payload.usage?.audioSeconds).toBeCloseTo(0.5, 6);
       expect(payload.usage?.costUsd).toBeGreaterThan(0);
     } finally {
       spy.mockRestore();

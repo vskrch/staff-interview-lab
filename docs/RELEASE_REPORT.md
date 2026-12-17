@@ -12,7 +12,7 @@ from [`lib/providers/capabilities.ts`](../lib/providers/capabilities.ts).
 | 2. T1–T15 done or waiting only on a human gate | Verified | PROGRESS.md rows; H1/H2/H5 open, H3 non-blocking, H4 after P0 |
 | 3. Playwright on mocks: setup → text interview with whiteboard → end → debrief → export → delete | Verified | `the P0 journey` e2e, 1 test |
 | 4. A 60-minute fake-clock session ends on time; replaying its ledger reproduces equal state | Verified | `store`/`fold` tests: 20-seed reload equivalence and the 30/45/60 wrap-up cases |
-| 5. All 15+ scripted cases pass on mocks | Verified | `npx jest tests/sessions --ci`: 15 passed, 16 snapshots |
+| 5. All 15+ scripted cases pass on mocks | Verified | `npx jest tests/sessions --ci`: 28 passed, 28 snapshots |
 | 6. Client-bundle secret scan clean; security tests green | Verified | verify's bundle scan and `lib/__tests__/middleware.test.ts` |
 | 7. This report marks every Accept item verified or pending with its gate | Verified | This file and PROGRESS.md |
 
@@ -24,7 +24,7 @@ from [`lib/providers/capabilities.ts`](../lib/providers/capabilities.ts).
 | 2. T16–T20 done, or waiting only on a human gate | Verified | PROGRESS.md: T16–T20 done. H1/H2/H5 open, H3 non-blocking, H4 kit ready |
 | 3. Playwright on mocks covers guided (4 hints), a 10-minute sizing drill and replay from an evidence link | Verified | `guided hints escalate…`, `a 10-minute sizing drill…` and `the P0 journey` (replay) e2e in Chromium |
 | 4. All 12 cards pass the card and hint rules | Verified | `node scripts/lint-cards.mjs` -> `lint-cards: 12 cards clean`; the route test starts every card |
-| 5. At least 19 scripted cases pass on mocks | Verified | `npx jest tests/sessions --ci`: 19 passed |
+| 5. At least 19 scripted cases pass on mocks | Verified | `npx jest tests/sessions --ci`: 28 passed, 28 snapshots |
 | 6. This report and the README cover the P1 features | Verified | This section, the P1 table above and the README's P1 features |
 
 ## Capability matrix
@@ -43,13 +43,14 @@ from [`lib/providers/capabilities.ts`](../lib/providers/capabilities.ts).
 
 ## Verification
 
-- `npm run verify`: green in 90.3 s on the main tree (limit 10 minutes); the
+- `npm run verify`: green in 91.4 s on the main tree (limit 10 minutes); the
   P0 fresh-clone run was green in 76.2 s.
-- Jest: 588 tests, 45 suites, 20 snapshots.
-- Playwright: 18 tests: 14 Chromium (mocks), 2 Firefox and 2 WebKit,
-  covering the P0 text flow and the P1 guided/replay/drill text flow.
+- Jest: 632 tests, 45 suites, 29 snapshots.
+- Playwright: 19 tests: 15 Chromium (mocks), 2 Firefox and 2 WebKit,
+  covering the P0 text flow, the keyboard-only flow and the P1
+  guided/replay/drill text flow.
 - Coverage thresholds hold: `lib/interview` 95% lines / 90% branches.
-- Scripted cases: 19, all passing.
+- Scripted cases: 28, all passing.
 - Python oracle: 5 tests.
 
 ## Security headers

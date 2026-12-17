@@ -51,6 +51,8 @@ export interface ScriptedStep {
   resume?: boolean;
   /** Guided mode: request a hint. `eventId` lets a case repeat a request. */
   hint?: { eventId?: string };
+  /** The candidate ends the session (reason `candidate`). */
+  end?: boolean;
   turn?: {
     candidateSpeaking?: boolean;
     interviewerSpeaking?: boolean;
@@ -358,12 +360,7 @@ export async function runScriptedCase(
       clock.set(new Date(START + parseClock(step.speech.from)));
     }
     if (step.pause) {
-      await append("paused", {
-        reason: step.pause,
-        ...(step.pause === "candidate"
-          ? { effectiveAt: clock.now().toISOString() }
-          : {}),
-      });
+      await append("paused", { reason: step.pause });
     }
     if (step.resume) await append("resumed", {});
     if (step.candidate) {
@@ -378,12 +375,13 @@ export async function runScriptedCase(
     if (step.providerEvent) {
       await append("provider_event", step.providerEvent);
     }
+    if (step.end) await append("ended", { reason: "candidate" });
     if (step.hint) {
       const response = await hintRoute(
         jsonRequest(
           `http://127.0.0.1:3000/api/sessions/${sessionId}/hint`,
           "POST",
-          { eventId: step.hint.eventId ?? randomUUID() },
+          { eventId: step.hint.eventId ?? randomUUID(), clientId: CLIENT },
         ),
         params(sessionId),
       );

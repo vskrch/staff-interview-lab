@@ -9,13 +9,18 @@
       "at": "01:05",
       "turn": {},
       "mock": {
-        "action": "wait",
-        "utterance": "",
+        "action": "clarify",
+        "utterance": "Are you still thinking through the requirements? Take your time.",
         "revealConstraintIds": [],
-        "evidenceEventIds": [],
+        "evidenceEventIds": ["$event:1"],
         "rationaleCode": "silence_checkin"
       },
-      "expect": { "gate": "checkin", "interviewer": true }
+      "expect": { "gate": "checkin", "interviewer": true, "brainCalls": 1 }
+    },
+    {
+      "at": "03:00",
+      "turn": {},
+      "expect": { "gate": "hold", "interviewer": false, "brainCalls": 1 }
     }
   ],
   "end": {

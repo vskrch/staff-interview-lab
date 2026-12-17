@@ -84,7 +84,13 @@ export interface StartDecision {
   availableUsd: number;
 }
 
-/** Decide whether a new session (or voice token) fits today's budget. */
+/**
+ * Decide whether a new session (or voice token) fits today's budget.
+ *
+ * Stricter than refusing only once spend reaches the daily cap: a new session
+ * is allowed only when its full session budget fits in what remains of today's
+ * budget, so one session can never overrun DAILY_BUDGET_USD (SPEC §12).
+ */
 export function canStart(input: {
   dailySpendUsd: number;
   dailyBudgetUsd: number;

@@ -1,0 +1,34 @@
+{
+  "id": "sparse-session-ten-minutes",
+  "card": "webhook-delivery",
+  "level": "senior",
+  "durationMin": 45,
+  "steps": [
+    {
+      "at": "00:30",
+      "candidate": "I would start with one queue and a retry cap."
+    },
+    {
+      "at": "02:00",
+      "turn": {},
+      "mock": {
+        "action": "probe",
+        "utterance": "What does the retry cap protect when one endpoint is down?",
+        "revealConstraintIds": [],
+        "evidenceEventIds": ["$lastCandidate"],
+        "rationaleCode": "failure_mode"
+      },
+      "expect": { "gate": "turn", "interviewer": true }
+    },
+    { "at": "10:00", "end": true }
+  ],
+  "end": {
+    "counts": { "candidate_turn": 1, "interviewer_turn": 2, "ended": 1 },
+    "ended": "candidate",
+    "state": {
+      "status": "ended",
+      "endedReason": "candidate",
+      "activeElapsedMs": 600000
+    }
+  }
+}

@@ -19,11 +19,17 @@ export async function POST(request: Request): Promise<Response> {
       reserveUsd: content.pricing.evaluatorReserveUsd,
     });
     if (!decision.allowed) {
+      const sessionBudget = decision.reason === "session_budget";
       return failure(
-        429,
-        "daily_budget",
-        "Today's budget is spent. Raise DAILY_BUDGET_USD or wait for local midnight.",
-        { availableUsd: decision.availableUsd },
+        409,
+        "budget_exhausted",
+        sessionBudget
+          ? "SESSION_BUDGET_USD is too low to cover the evaluator reserve. Raise SESSION_BUDGET_USD."
+          : "Today's budget cannot cover a session. Raise DAILY_BUDGET_USD or wait for local midnight.",
+        {
+          scope: sessionBudget ? "session" : "daily",
+          availableUsd: decision.availableUsd,
+        },
       );
     }
     const parsed = parseSessionInput(content, {
