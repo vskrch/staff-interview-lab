@@ -167,6 +167,8 @@ export function InterviewClient({
   const [repeatTarget, setRepeatTarget] = useState<string | null>(null);
   const holdStartRef = useRef(0);
   const startingRef = useRef(false);
+  const candidateSpeakingRef = useRef(false);
+  const leavingRef = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -215,6 +217,7 @@ export function InterviewClient({
     try {
       await runTurn(sessionId, {
         interviewerSpeaking: mouthRef.current?.playing ?? false,
+        candidateSpeaking: candidateSpeakingRef.current,
       });
       await refresh();
     } catch {
@@ -314,8 +317,24 @@ export function InterviewClient({
   const stopMic = useCallback(() => {
     micMonitorRef.current?.stop();
     micMonitorRef.current = null;
+    candidateSpeakingRef.current = false;
     setLevel(0);
   }, []);
+
+  // When time or budget ends the session on the server, the room cleans up the
+  // same way as a manual End and opens the debrief instead of leaving a dead
+  // microphone open on the interview screen.
+  useEffect(() => {
+    if (status !== "ended" || leavingRef.current) return;
+    leavingRef.current = true;
+    mockEarsRef.current?.stop();
+    liveEarsRef.current?.stop();
+    mouthRef.current?.stop();
+    stopMic();
+    setSpeaking(false);
+    setVoice("off");
+    router.push(`/sessions/${sessionId}`);
+  }, [router, sessionId, status, stopMic]);
 
   const interruptForSpeech = useCallback(() => {
     const mouth = mouthRef.current;
@@ -403,8 +422,14 @@ export function InterviewClient({
               stream,
               config: vad,
               onLevel: setLevel,
-              onSpeechStarted: interruptForSpeech,
-              onSpeechStopped: () => liveEarsRef.current?.speechStopped(),
+              onSpeechStarted: () => {
+                candidateSpeakingRef.current = true;
+                interruptForSpeech();
+              },
+              onSpeechStopped: () => {
+                candidateSpeakingRef.current = false;
+                liveEarsRef.current?.speechStopped();
+              },
               onError: () => {
                 setVoiceNote("The microphone stopped. Keep going in text.");
               },
@@ -452,12 +477,14 @@ export function InterviewClient({
         return;
       event.preventDefault();
       holdStartRef.current = Date.now();
+      if (mockEarsRef.current) candidateSpeakingRef.current = true;
       mockEarsRef.current?.begin();
     };
     const up = (event: KeyboardEvent) => {
       if (event.code !== "Space" || typing(event.target)) return;
       if (!mockEarsRef.current) return;
       event.preventDefault();
+      candidateSpeakingRef.current = false;
       mockEarsRef.current.end();
     };
     window.addEventListener("keydown", down);
@@ -478,6 +505,7 @@ export function InterviewClient({
       liveEarsRef.current = null;
       micMonitorRef.current = null;
       mouthRef.current = null;
+      candidateSpeakingRef.current = false;
     },
     [],
   );
@@ -532,6 +560,7 @@ export function InterviewClient({
 
   async function end() {
     setBusy(true);
+    leavingRef.current = true;
     try {
       mockEarsRef.current?.stop();
       liveEarsRef.current?.stop();
@@ -541,6 +570,7 @@ export function InterviewClient({
       await appendWithRetry("ended", { reason: "candidate" });
       router.push(`/sessions/${sessionId}`);
     } catch (cause) {
+      leavingRef.current = false;
       setError(cause instanceof Error ? cause.message : "Could not end");
       setBusy(false);
     }
@@ -569,16 +599,24 @@ export function InterviewClient({
       .reverse()
       .find(
         (event) =>
-          (event.type === "hint_given" ||
-            (event.type === "interviewer_turn" &&
-              textOf(
-                (event.payload.decision as { utterance?: string } | undefined)
-                  ?.utterance,
-              ).trim() !== "")) &&
-          event.sequence > speakFromRef.current,
+          (event.type === "interviewer_turn" || event.type === "hint_given") &&
+          event.sequence > speakFromRef.current &&
+          !spokenRef.current.has(event.eventId),
       );
-    if (!next || spokenRef.current.has(next.eventId)) return;
+    if (!next) return;
     spokenRef.current.add(next.eventId);
+    const silent =
+      next.type === "interviewer_turn" &&
+      textOf(
+        (next.payload.decision as { utterance?: string } | undefined)
+          ?.utterance,
+      ).trim() === "";
+    if (silent) {
+      // A wait settles the pending turn with no audio; discard the old voice
+      // timing so a later spoken check-in is not measured from it.
+      voiceTimingRef.current = null;
+      return;
+    }
     setRepeatTarget(next.eventId);
     const mouth = mouthRef.current;
     if (!mouth || mouth.disabled) return;
@@ -642,11 +680,17 @@ export function InterviewClient({
   }
 
   const inputMode = view?.state.config.input ?? "text";
-  const lastEntry = entries.at(-1);
-  const awaitingReply =
-    status === "active" &&
-    lastEntry !== undefined &&
-    lastEntry.speaker === "candidate";
+  const awaitingReply = (() => {
+    if (status !== "active" || !view) return false;
+    let lastCandidate = 0;
+    let lastDecision = 0;
+    for (const event of view.events) {
+      if (event.type === "candidate_turn") lastCandidate = event.sequence;
+      else if (event.type === "interviewer_turn" || event.type === "hint_given")
+        lastDecision = event.sequence;
+    }
+    return lastCandidate > lastDecision;
+  })();
   const audioState =
     voice === "failed"
       ? "Text fallback"

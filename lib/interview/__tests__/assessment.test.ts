@@ -239,6 +239,42 @@ describe("assessSession", () => {
     }
   });
 
+  it("shares one retry allowance across schema and evidence failures", async () => {
+    const h = await install();
+    try {
+      const badEvidence = rawAssessment({ quote: "words that never happened" });
+      const evaluator = createMockTextModel([
+        rawAssessment({ skipDimension: true }),
+        {
+          ...badEvidence,
+          dimensions: badEvidence.dimensions.map((dimension) => ({
+            ...dimension,
+            evidence: [
+              {
+                eventId: h.candidate.eventId,
+                quote: "words that never happened",
+              },
+            ],
+          })),
+        },
+      ]);
+      const result = await assessSession(
+        { content, store: h.store, evaluator, model: "gpt-6.2-sol" },
+        h.sessionId,
+        CLIENT,
+      );
+      expect(evaluator.calls).toHaveLength(2);
+      expect(result.assessment.dimensions.every((d) => d.score === null)).toBe(
+        true,
+      );
+      expect(result.assessment.dimensions[0]?.rationale).toContain(
+        "evidence_rejected",
+      );
+    } finally {
+      h.cleanup();
+    }
+  });
+
   it("retries once when evidence is dropped and keeps the retry", async () => {
     const h = await install();
     try {

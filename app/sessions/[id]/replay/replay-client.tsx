@@ -54,13 +54,20 @@ function entriesUpTo(events: SessionEvent[], at: number): Entry[] {
   return out;
 }
 
-function sceneUpTo(events: SessionEvent[], at: number): unknown[] | null {
+function sceneAt(
+  events: SessionEvent[],
+  at: number,
+): { scene: unknown[] | null; key: string } {
   let scene: unknown[] | null = null;
+  let key = "none";
   for (const event of events) {
     if (event.sequence > at) break;
-    if (event.type === "diagram_revision") scene = event.payload.scene;
+    if (event.type === "diagram_revision") {
+      scene = event.payload.scene;
+      key = event.eventId;
+    }
   }
-  return scene;
+  return { scene, key };
 }
 
 export function ReplayClient({ sessionId }: { sessionId: string }) {
@@ -178,7 +185,7 @@ export function ReplayClient({ sessionId }: { sessionId: string }) {
   const events = view.events as unknown as SessionEvent[];
   const state = stateAt(events, at);
   const entries = entriesUpTo(events, at);
-  const scene = sceneUpTo(events, at);
+  const { scene, key: sceneKey } = sceneAt(events, at);
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col px-5 pb-16 sm:px-8">
@@ -270,6 +277,7 @@ export function ReplayClient({ sessionId }: { sessionId: string }) {
         >
           {scene ? (
             <Whiteboard
+              key={sceneKey}
               initialScene={scene}
               initialClientSeq={0}
               onRevision={() => undefined}

@@ -118,6 +118,12 @@ export interface AppendInput {
   requireUninterruptedSince?: number;
 }
 
+export interface LedgerTransaction {
+  state(): SessionState;
+  events(): SessionEvent[];
+  append(input: AppendInput): SessionEvent;
+}
+
 export interface SessionSummary {
   sessionId: string;
   config: SessionConfig;
@@ -313,14 +319,17 @@ export class LedgerStore {
     }
     if (truncateTo !== null) {
       // Leave the file on a clean line boundary so the next append cannot glue
-      // a new event onto the torn tail (SPEC §5 crash tolerance).
+      // a new event onto the torn tail (SPEC §5 crash tolerance). Fail closed
+      // if the repair cannot be written: acknowledging a later append against
+      // a torn file would lose that event on the next cold load.
       try {
         truncateSync(file, truncateTo);
       } catch (error) {
-        this.logger.warn("ledger_truncate_failed", {
-          sessionId,
-          reason: (error as Error).message,
-        });
+        throw new LedgerError(
+          500,
+          "storage_error",
+          `Cannot repair truncated ledger ${sessionId}.jsonl: ${(error as Error).message}`,
+        );
       }
     }
     const needsNewline =
@@ -438,11 +447,13 @@ export class LedgerStore {
         now - lastContact > this.recoveryPauseS * 1000
       ) {
         const effectiveAt = new Date(lastContact).toISOString();
-        this.appendLocked(sessionId, {
-          type: "paused",
-          payload: { reason: "recovery", effectiveAt },
-          origin: "server",
-        });
+        this.appendBatchLocked(sessionId, [
+          {
+            type: "paused",
+            payload: { reason: "recovery", effectiveAt },
+            origin: "server",
+          },
+        ]);
         recovered = true;
       }
       this.leases.set(sessionId, { clientId, lastContact: now });
@@ -452,12 +463,140 @@ export class LedgerStore {
 
   async append(sessionId: string, input: AppendInput): Promise<SessionEvent> {
     assertUuid(sessionId, "sessionId");
-    return this.withLock(sessionId, () => this.appendLocked(sessionId, input));
+    return this.withLock(sessionId, () => {
+      const appended = this.appendBatchLocked(sessionId, [input])[0];
+      if (!appended) {
+        throw new LedgerError(500, "storage_error", "Append produced no event");
+      }
+      return appended;
+    });
   }
 
-  private appendLocked(sessionId: string, input: AppendInput): SessionEvent {
+  /** Append several server events atomically under one lock (all or none). */
+  async appendAll(
+    sessionId: string,
+    inputs: readonly AppendInput[],
+  ): Promise<SessionEvent[]> {
+    assertUuid(sessionId, "sessionId");
+    if (inputs.length === 0) return [];
+    return this.withLock(sessionId, () =>
+      this.appendBatchLocked(sessionId, inputs),
+    );
+  }
+
+  /**
+   * Run a synchronous callback with the session lock held. The callback reads
+   * the current state/events and appends through the transaction, so a
+   * read-compute-append sequence cannot interleave with another request.
+   */
+  async transaction<T>(
+    sessionId: string,
+    fn: (tx: LedgerTransaction) => T,
+  ): Promise<T> {
+    assertUuid(sessionId, "sessionId");
+    return this.withLock(sessionId, () => {
+      const loaded = this.load(sessionId);
+      const tx: LedgerTransaction = {
+        state: () => loaded.state,
+        events: () => [...loaded.events],
+        append: (input) => {
+          const appended = this.appendBatchLocked(sessionId, [input])[0];
+          if (!appended) {
+            throw new LedgerError(
+              500,
+              "storage_error",
+              "Append produced no event",
+            );
+          }
+          return appended;
+        },
+      };
+      return fn(tx);
+    });
+  }
+
+  private appendBatchLocked(
+    sessionId: string,
+    inputs: readonly AppendInput[],
+  ): SessionEvent[] {
     const loaded = this.load(sessionId);
-    const { state, ids } = loaded;
+    if (inputs.length === 1) {
+      const only = inputs[0];
+      if (!only) return [];
+      const prepared = this.prepareLocked(loaded, sessionId, only);
+      if (prepared.fresh) {
+        this.commitFreshLocked(sessionId, loaded, [prepared.event]);
+      }
+      return [prepared.event];
+    }
+    // Validate the whole batch against a private workspace before writing any
+    // line, so a rejected later event cannot leave an earlier one behind.
+    const workspace: LoadedSession = {
+      events: [...loaded.events],
+      state: loaded.state,
+      ids: new Map(loaded.ids),
+      needsNewline: loaded.needsNewline,
+    };
+    const prepared: { event: SessionEvent; fresh: boolean }[] = [];
+    for (const input of inputs) {
+      const result = this.prepareLocked(workspace, sessionId, input);
+      prepared.push(result);
+      if (result.fresh) {
+        workspace.events.push(result.event);
+        workspace.ids.set(result.event.eventId, result.event);
+        workspace.state = applyEvent(workspace.state, result.event);
+      }
+    }
+    const fresh = prepared
+      .filter((entry) => entry.fresh)
+      .map((entry) => entry.event);
+    if (fresh.length > 0) {
+      this.ensureDir();
+      const file = this.pathFor(sessionId);
+      const body = `${workspace.needsNewline ? "\n" : ""}${fresh
+        .map((event) => `${serializeEvent(event)}\n`)
+        .join("")}`;
+      appendFileSync(file, body, { encoding: "utf8", mode: 0o600 });
+      this.secureFile(file);
+      loaded.events = workspace.events;
+      loaded.ids = workspace.ids;
+      loaded.state = workspace.state;
+      loaded.needsNewline = false;
+    }
+    return prepared.map((entry) => entry.event);
+  }
+
+  private commitFreshLocked(
+    sessionId: string,
+    loaded: LoadedSession,
+    fresh: readonly SessionEvent[],
+  ): void {
+    this.ensureDir();
+    const file = this.pathFor(sessionId);
+    const body = `${loaded.needsNewline ? "\n" : ""}${fresh
+      .map((event) => `${serializeEvent(event)}\n`)
+      .join("")}`;
+    appendFileSync(file, body, { encoding: "utf8", mode: 0o600 });
+    this.secureFile(file);
+    for (const event of fresh) {
+      loaded.events.push(event);
+      loaded.ids.set(event.eventId, event);
+      loaded.state = applyEvent(loaded.state, event);
+    }
+    loaded.needsNewline = false;
+  }
+
+  /**
+   * Validate one append against the given view and build its event without
+   * touching the file. An idempotent retry returns the stored event with
+   * `fresh: false`.
+   */
+  private prepareLocked(
+    view: LoadedSession,
+    sessionId: string,
+    input: AppendInput,
+  ): { event: SessionEvent; fresh: boolean } {
+    const { state, ids } = view;
     const eventId = input.eventId ?? randomUUID();
     assertUuid(eventId, "eventId");
 
@@ -481,7 +620,7 @@ export class LedgerStore {
           "eventId already belongs to a different event type",
         );
       }
-      return existing;
+      return { event: existing, fresh: false };
     }
     if (input.origin === "client" && input.type === "paused") {
       const payload = input.payload as { reason?: string };
@@ -516,7 +655,7 @@ export class LedgerStore {
     }
     if (
       input.requireUninterruptedSince !== undefined &&
-      loaded.events.some(
+      view.events.some(
         (event) =>
           event.sequence > (input.requireUninterruptedSince ?? 0) &&
           (event.type === "candidate_turn" ||
@@ -619,24 +758,7 @@ export class LedgerStore {
       type: input.type,
       payload: parsedPayload.data,
     } as SessionEvent;
-
-    this.ensureDir();
-    const file = this.pathFor(sessionId);
-    if (loaded.needsNewline) {
-      // Start the new event on its own line if the loaded file lacked a final
-      // newline; otherwise a cold reload would see both glued into one line.
-      appendFileSync(file, "\n", "utf8");
-      loaded.needsNewline = false;
-    }
-    appendFileSync(file, `${serializeEvent(event)}\n`, {
-      encoding: "utf8",
-      mode: 0o600,
-    });
-    this.secureFile(file);
-    loaded.events.push(event);
-    loaded.ids.set(event.eventId, event);
-    loaded.state = applyEvent(state, event);
-    return event;
+    return { event, fresh: true };
   }
 
   list(): SessionSummary[] {

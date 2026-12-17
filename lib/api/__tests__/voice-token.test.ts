@@ -318,9 +318,15 @@ describe("POST /api/sessions/:id/voice-token", () => {
     const spy = jest.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(
         JSON.stringify({
-          client_secret: {
-            value: "ek_live_secret",
-            expires_at: "2026-12-12T10:00:00Z",
+          value: "ek_live_secret",
+          expires_at: 1797069600,
+          session: {
+            type: "transcription",
+            audio: {
+              input: {
+                transcription: { model: "gpt-live-transcribe" },
+              },
+            },
           },
         }),
         { status: 200, headers: { "content-type": "application/json" } },
@@ -334,6 +340,7 @@ describe("POST /api/sessions/:id/voice-token", () => {
       expect(response.status).toBe(200);
       const text = await response.text();
       expect(text).toContain("ek_live_secret");
+      expect(text).toContain(new Date(1797069600 * 1000).toISOString());
       expect(text).not.toContain("sk-test-key");
       const init = spy.mock.calls[0]![1] as RequestInit;
       const headers = (init.headers ?? {}) as Record<string, string>;

@@ -31,7 +31,9 @@ function fail(message) {
 const args = process.argv.slice(2);
 if (args.length === 0) fail("usage: calibration.mjs kit|compare …");
 const command = args.shift();
-const options = { data: process.env.LAB_DATA_DIR ?? join(repoRoot, "data") };
+const options = {
+  data: process.env.LAB_DATA_DIR ?? join(repoRoot, "data", "sessions"),
+};
 const positional = [];
 for (let index = 0; index < args.length; index += 1) {
   const arg = args[index];

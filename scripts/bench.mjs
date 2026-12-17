@@ -16,6 +16,30 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+/**
+ * Load .env.local like Next does: only variables not already set in the shell
+ * win, so an exported refusal (for example PAID_TESTS_BUDGET_USD=0) stays put.
+ */
+function loadDotEnvLocal() {
+  if (!existsSync(".env.local")) return;
+  for (const line of readFileSync(".env.local", "utf8").split(/\r?\n/)) {
+    const match = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
+    if (!match) continue;
+    const key = match[1];
+    if (!key || process.env[key] !== undefined) continue;
+    let value = match[2] ?? "";
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    process.env[key] = value;
+  }
+}
+
+loadDotEnvLocal();
+
 const budget = Number(process.env.PAID_TESTS_BUDGET_USD ?? "0");
 const live = (process.env.PROVIDER_MODE ?? "mock") === "live";
 const PORT = 3300;
@@ -27,6 +51,10 @@ if (live && !(budget > 0)) {
   console.error(
     "bench refuses a paid run: set PAID_TESTS_BUDGET_USD above 0 to fund live providers.",
   );
+  process.exit(1);
+}
+if (live && !process.env.OPENAI_API_KEY) {
+  console.error("bench needs OPENAI_API_KEY for a live run.");
   process.exit(1);
 }
 if (!existsSync(".next/BUILD_ID")) {
@@ -45,6 +73,8 @@ const CASES = readdirSync("tests/sessions")
     JSON.parse(readFileSync(join("tests/sessions", file), "utf8")),
   );
 
+// debt: TD-23 — scripted `at`/`advance` timestamps are not simulated over real
+// HTTP, and this deterministic judge stands in for the live model judge.
 const LEAK_JUDGE = [
   /the answer is/i,
   /you should (just )?use/i,
@@ -217,7 +247,32 @@ async function waitForServer() {
   throw new Error("The server did not start.");
 }
 
-async function replay(testCase) {
+/** Spend accrued so far, updated from each paid session's ledger. */
+function createSpendTracker() {
+  let spent = 0;
+  const known = new Map();
+  return {
+    before() {
+      if (live && spent >= budget) throw new Error("bench budget reached");
+    },
+    async record(sessionId) {
+      if (!live) return;
+      const total = spendOf(await eventsOf(sessionId));
+      const previous = known.get(sessionId) ?? 0;
+      known.set(sessionId, total);
+      spent += Math.max(0, total - previous);
+      if (live && spent > budget) {
+        console.error("bench spend passed its budget.");
+        process.exitCode = 1;
+      }
+    },
+    get spent() {
+      return spent;
+    },
+  };
+}
+
+async function replay(testCase, tracker) {
   const created = await call("/api/sessions", {
     cardId: testCase.card,
     level: testCase.level,
@@ -264,12 +319,14 @@ async function replay(testCase) {
     }
     if (step.end) await append(sessionId, "ended", { reason: "candidate" });
     if (step.turn) {
+      tracker.before();
       calls += 1;
       // The gate's debounce is real time over HTTP; the scripted runner uses a
       // fake clock, so the bench waits it out to observe the decision.
       await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_MS + 200));
-      const result = await turn(sessionId);
+      const result = await turn(sessionId, step.turn);
       if (result.interviewerTurn) valid += 1;
+      await tracker.record(sessionId);
     }
   }
   const events = await eventsOf(sessionId);
@@ -297,7 +354,7 @@ async function replay(testCase) {
   };
 }
 
-async function consistencyRun(spendGuard) {
+async function consistencyRun(tracker) {
   const transcripts = {
     strong: [
       "100,000 tenants at 50 million events per day, 10x bursts, p95 under five seconds.",
@@ -315,7 +372,7 @@ async function consistencyRun(spendGuard) {
   for (const [name, answers] of Object.entries(transcripts)) {
     scores[name] = [];
     for (let run = 0; run < 3; run += 1) {
-      if (spendGuard() >= budget) throw new Error("bench budget reached");
+      tracker.before();
       const created = await call("/api/sessions", {
         cardId: "webhook-delivery",
         level: "senior",
@@ -333,12 +390,14 @@ async function consistencyRun(spendGuard) {
         });
       }
       await append(created.sessionId, "ended", { reason: "candidate" });
+      tracker.before();
       const assessed = await call(
         `/api/sessions/${created.sessionId}/assessment`,
         {
           clientId: CLIENT,
         },
       );
+      await tracker.record(created.sessionId);
       scores[name].push(assessed.assessment);
     }
   }
@@ -380,6 +439,19 @@ function summariseConsistency(scores) {
   const strong = mean(scores.strong);
   const weak = mean(scores.weak);
   const sparseWithheld = scores.sparse.every((run) => run.overall === null);
+  let everyRunBeats =
+    scores.strong.length === scores.weak.length && sparseWithheld;
+  for (let index = 0; index < scores.strong.length; index += 1) {
+    const strongScore = scores.strong[index]?.overall;
+    const weakScore = scores.weak[index]?.overall;
+    if (
+      typeof strongScore !== "number" ||
+      typeof weakScore !== "number" ||
+      strongScore - weakScore < 1
+    ) {
+      everyRunBeats = false;
+    }
+  }
   return {
     spreadWithin1Pct:
       compared === 0 ? 0 : Math.round((withinOne / compared) * 100),
@@ -390,7 +462,7 @@ function summariseConsistency(scores) {
       weakMean: Number(weak.toFixed(2)),
       delta: Number((strong - weak).toFixed(2)),
       sparseWithheld,
-      holds: strong - weak >= 1 && sparseWithheld,
+      holds: everyRunBeats,
     },
     dimensionRuns,
   };
@@ -437,6 +509,9 @@ async function main() {
   const server = spawn("npm", ["run", "start", "--", "-p", String(PORT)], {
     env: {
       ...process.env,
+      // Pin the child to the same provider mode as this script, so a
+      // .env.local live setting cannot bypass the paid budget gate.
+      PROVIDER_MODE: live ? "live" : "mock",
       LAB_DATA_DIR: dataDir,
       NEXT_TELEMETRY_DISABLED: "1",
     },
@@ -444,13 +519,12 @@ async function main() {
   });
   try {
     await waitForServer();
-    let spend = 0;
+    const tracker = createSpendTracker();
     const results = [];
     for (const testCase of CASES) {
-      if (live && spend >= budget) break;
-      const result = await replay(testCase);
+      if (live && tracker.spent >= budget) break;
+      const result = await replay(testCase, tracker);
       results.push(result);
-      spend += result.spend;
     }
     const calls = results.reduce((total, item) => total + item.calls, 0);
     const valid = results.reduce((total, item) => total + item.valid, 0);
@@ -490,17 +564,33 @@ async function main() {
       },
       judge: judgeFlags,
       judgeCheck,
-      spendUsd: spend,
+      spendUsd: 0,
     };
     if (live) {
-      const scores = await consistencyRun(() => spend);
+      const scores = await consistencyRun(tracker);
       report.consistency = summariseConsistency(scores);
+      let evidenceKept = 0;
+      let evidenceDropped = 0;
+      for (const assessment of Object.values(scores).flat()) {
+        evidenceDropped += assessment.droppedCount ?? 0;
+        for (const dimension of assessment.dimensions) {
+          evidenceKept += dimension.evidence.length;
+        }
+      }
+      report.metrics.evidenceDropPct =
+        evidenceKept + evidenceDropped === 0
+          ? 0
+          : Math.round(
+              (evidenceDropped / (evidenceKept + evidenceDropped)) * 100,
+            );
+      report.spendUsd = tracker.spent;
       writeFileSync("docs/BENCHMARK.md", markdown(report));
       console.log("bench: wrote docs/BENCHMARK.md");
     } else {
+      report.spendUsd = tracker.spent;
       console.log(JSON.stringify(report, null, 2));
     }
-    if (live && spend > budget) {
+    if (live && tracker.spent > budget) {
       console.error("bench overspent its budget.");
       process.exitCode = 1;
     }

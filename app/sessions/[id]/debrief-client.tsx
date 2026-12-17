@@ -92,6 +92,27 @@ function ScoreBar({ score }: { score: number | null }) {
   );
 }
 
+const FOCUS_DIMENSIONS = [
+  "sizing",
+  "api_data",
+  "reliability",
+  "tradeoffs",
+] as const;
+type FocusDimension = (typeof FOCUS_DIMENSIONS)[number];
+
+function focusLabel(id: FocusDimension): string {
+  switch (id) {
+    case "sizing":
+      return "Capacity";
+    case "api_data":
+      return "API and data";
+    case "reliability":
+      return "Reliability";
+    case "tradeoffs":
+      return "Trade-offs";
+  }
+}
+
 function ScoreCard({
   assessment,
   sessionId,
@@ -99,6 +120,7 @@ function ScoreCard({
   hintCount,
   mode,
   focus,
+  cardId,
 }: {
   assessment: AssessmentView;
   sessionId: string;
@@ -106,8 +128,65 @@ function ScoreCard({
   hintCount: number;
   mode: string;
   focus?: string;
+  cardId: string;
 }) {
   const drill = mode === "drill" && focus ? focus.replaceAll("_", " ") : null;
+  const drillFocus =
+    mode === "drill" &&
+    focus !== undefined &&
+    (FOCUS_DIMENSIONS as readonly string[]).includes(focus)
+      ? (focus as FocusDimension)
+      : null;
+  const drillHref = (id: FocusDimension): string =>
+    `/?mode=drill&focus=${id}&card=${encodeURIComponent(cardId)}&durationMin=10`;
+  let recommendation: {
+    label: string;
+    reason: string;
+    href: string;
+  } | null = null;
+  if (drill && drillFocus) {
+    recommendation = {
+      label: "Repeat this drill",
+      reason: `Run the ${focusLabel(drillFocus).toLowerCase()} drill on this card again and compare the score.`,
+      href: drillHref(drillFocus),
+    };
+  } else if (!drill) {
+    const observed = FOCUS_DIMENSIONS.flatMap((id) => {
+      const dimension = assessment.dimensions.find(
+        (item) => item.dimensionId === id,
+      );
+      return dimension && dimension.score !== null
+        ? [{ id, score: dimension.score }]
+        : [];
+    });
+    const weakest = observed.reduce<{
+      id: (typeof FOCUS_DIMENSIONS)[number];
+      score: number;
+    } | null>(
+      (best, item) => (best === null || item.score < best.score ? item : best),
+      null,
+    );
+    if (weakest && weakest.score < 4) {
+      recommendation = {
+        label: `Start ${focusLabel(weakest.id)} drill`,
+        reason: `Lowest observed drill area: ${focusLabel(weakest.id)} (${String(weakest.score)} / 4). A 10-minute focused drill targets it.`,
+        href: drillHref(weakest.id),
+      };
+    }
+  }
+  const replayHref = (eventId: string): string => {
+    const event = events.find((candidate) => candidate.eventId === eventId);
+    return event
+      ? `/sessions/${sessionId}/replay?at=${String(event.sequence)}`
+      : `#event-${eventId}`;
+  };
+  const replayClass =
+    "group flex gap-2.5 rounded-lg border border-border/70 bg-background/40 p-3 text-sm leading-6 text-foreground/80 transition-colors hover:border-primary/40 hover:text-foreground";
+  const replayLabel = (
+    <span className="ml-2 inline-block font-mono text-[11px] uppercase not-italic tracking-[0.14em] text-muted-foreground">
+      open in replay
+    </span>
+  );
   return (
     <div className="flex flex-col gap-10">
       <section className="grid gap-8 pb-10 lg:grid-cols-[1.35fr_1fr] lg:gap-14">
@@ -143,6 +222,22 @@ function ScoreCard({
                 ? `Not enough evidence for an overall score (${String(assessment.coveragePct)}% coverage). The dimension notes below show what was and was not observed.`
                 : assessment.summary}
           </p>
+          {recommendation ? (
+            <div className="mt-7 flex flex-wrap items-center gap-3 rounded-xl border border-primary/25 bg-primary/[0.05] p-4">
+              <div className="min-w-0 flex-1">
+                <p className="label">Next practice</p>
+                <p className="mt-1 text-sm leading-6 text-foreground/80">
+                  {recommendation.reason}
+                </p>
+              </div>
+              <Button asChild size="sm">
+                <Link href={recommendation.href}>
+                  {recommendation.label}
+                  <ArrowUpRight aria-hidden="true" className="size-3.5" />
+                </Link>
+              </Button>
+            </div>
+          ) : null}
         </div>
 
         <div className="flex flex-col justify-between gap-6 border-t border-border pt-6 lg:border-l lg:border-t-0 lg:pl-8 lg:pt-0">
@@ -216,18 +311,8 @@ function ScoreCard({
                       >
                         {item.quote !== undefined ? (
                           <a
-                            className="group flex gap-2.5 rounded-lg border border-border/70 bg-background/40 p-3 text-sm italic leading-6 text-foreground/80 transition-colors hover:border-primary/40 hover:text-foreground"
-                            href={
-                              events.some(
-                                (event) => event.eventId === item.eventId,
-                              )
-                                ? `/sessions/${sessionId}/replay?at=${String(
-                                    events.find(
-                                      (event) => event.eventId === item.eventId,
-                                    )?.sequence ?? 1,
-                                  )}`
-                                : `#event-${item.eventId}`
-                            }
+                            className={`${replayClass} italic`}
+                            href={replayHref(item.eventId)}
                           >
                             <Quote
                               aria-hidden="true"
@@ -235,19 +320,29 @@ function ScoreCard({
                             />
                             <span>
                               &ldquo;{item.quote}&rdquo;
-                              <span className="ml-2 inline-block font-mono text-[11px] uppercase not-italic tracking-[0.14em] text-muted-foreground">
-                                open in replay
-                              </span>
+                              {replayLabel}
                             </span>
                           </a>
                         ) : item.node !== undefined ? (
-                          <span className="text-sm text-muted-foreground">
-                            diagram node {item.node}
-                          </span>
+                          <a
+                            className={replayClass}
+                            href={replayHref(item.eventId)}
+                          >
+                            <span className="text-muted-foreground">
+                              diagram node {item.node}
+                              {replayLabel}
+                            </span>
+                          </a>
                         ) : item.edge !== undefined ? (
-                          <span className="text-sm text-muted-foreground">
-                            diagram edge {item.edge.from} to {item.edge.to}
-                          </span>
+                          <a
+                            className={replayClass}
+                            href={replayHref(item.eventId)}
+                          >
+                            <span className="text-muted-foreground">
+                              diagram edge {item.edge.from} to {item.edge.to}
+                              {replayLabel}
+                            </span>
+                          </a>
                         ) : null}
                       </li>
                     ))}
@@ -546,6 +641,7 @@ export function DebriefClient({
           hintCount={view.state.hintCount}
           mode={view.state.config.mode}
           focus={view.state.config.focus}
+          cardId={view.state.config.cardId}
         />
       ) : (
         <div className="surface flex flex-col items-start gap-3 p-6">

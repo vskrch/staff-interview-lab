@@ -400,12 +400,12 @@ describe("turn loop", () => {
         brain: scripted,
         now: () => h.clock.now(),
       });
-      const append = jest.spyOn(h.store, "append");
-      append.mockRejectedValueOnce(new Error("disk full"));
+      const appendAll = jest.spyOn(h.store, "appendAll");
+      appendAll.mockRejectedValueOnce(new Error("disk full"));
       await expect(engine.turn(h.sessionId, CLIENT, {})).rejects.toThrow(
         "disk full",
       );
-      append.mockRejectedValueOnce(
+      appendAll.mockRejectedValueOnce(
         new LedgerError(500, "storage_error", "io failed"),
       );
       await expect(engine.turn(h.sessionId, CLIENT, {})).rejects.toThrow(
@@ -566,6 +566,62 @@ describe("turn loop", () => {
           .events(h.sessionId)
           .filter((event) => event.type === "interviewer_turn"),
       ).toHaveLength(1); // only the opening
+      expect(usageEvents(h.store.events(h.sessionId))).toHaveLength(1);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("discards an invalid response after pause and resume without retrying", async () => {
+    const holder: { current?: Harness } = {};
+    let calls = 0;
+    const pausing: TextModel = {
+      name: "pause-resume-invalid",
+      generateObject: async ({ messages }) => {
+        calls += 1;
+        const harness = holder.current;
+        if (!harness) throw new Error("harness not ready");
+        const text = messages.map((m) => m.content).join("\n");
+        const id = /\[([0-9a-f-]{36})\] candidate:/.exec(text)?.[1] ?? "";
+        await harness.store.append(harness.sessionId, {
+          type: "paused",
+          payload: { reason: "candidate" },
+          origin: "client",
+          eventId: nextUuid(),
+        });
+        await harness.store.append(harness.sessionId, {
+          type: "resumed",
+          payload: {},
+          origin: "client",
+          eventId: nextUuid(),
+        });
+        return {
+          object: {
+            action: "probe",
+            utterance: "Well done, that's right.",
+            revealConstraintIds: [],
+            evidenceEventIds: [id],
+            rationaleCode: "overclaim",
+          },
+          usage: { costUsd: 0 },
+        };
+      },
+    };
+    const h = setup([], { brain: pausing });
+    holder.current = h;
+    try {
+      await createSession(h);
+      await candidate(h, "I would start with the outbox.");
+      h.clock.advance(3000);
+      const result = await h.engine.turn(h.sessionId, CLIENT, {});
+      expect(result.stale).toBe(true);
+      expect(result.interviewerTurn).toBeNull();
+      expect(calls).toBe(1);
+      expect(
+        h.store
+          .events(h.sessionId)
+          .filter((event) => event.type === "decision_rejected"),
+      ).toHaveLength(0);
       expect(usageEvents(h.store.events(h.sessionId))).toHaveLength(1);
     } finally {
       h.cleanup();

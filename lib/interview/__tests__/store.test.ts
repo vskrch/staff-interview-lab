@@ -384,6 +384,95 @@ describe("create and append", () => {
     }
   });
 
+  it("leaves no partial events when a batch precondition fails", async () => {
+    const h = await setup();
+    try {
+      const before = h.store.state(h.sessionId).version;
+      await candidate(h);
+      const batch = [
+        {
+          type: "phase_changed" as const,
+          payload: {
+            from: "requirements",
+            to: "estimation",
+            reason: "decision",
+          },
+          origin: "server" as const,
+          requireUninterruptedSince: before,
+        },
+        {
+          type: "interviewer_turn" as const,
+          payload: {
+            decision: {
+              action: "wait",
+              utterance: "",
+              revealConstraintIds: [],
+              evidenceEventIds: [],
+              rationaleCode: "requirement_gap",
+            },
+            basedOnVersion: before,
+            usage: { costUsd: 0 },
+          },
+          origin: "server" as const,
+          requireUninterruptedSince: before,
+        },
+      ];
+      await expect(h.store.appendAll(h.sessionId, batch)).rejects.toMatchObject(
+        { status: 409 },
+      );
+      const events = h.store.events(h.sessionId);
+      expect(events.filter((e) => e.type === "phase_changed")).toHaveLength(0);
+      expect(events.filter((e) => e.type === "interviewer_turn")).toHaveLength(
+        1,
+      );
+      const cold = new LedgerStore({ dir: h.dir, clock: h.clock });
+      expect(cold.state(h.sessionId)).toEqual(h.store.state(h.sessionId));
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  it("appends a valid batch atomically and keeps a cold fold equal", async () => {
+    const h = await setup();
+    try {
+      const before = h.store.state(h.sessionId).version;
+      const appended = await h.store.appendAll(h.sessionId, [
+        {
+          type: "phase_changed",
+          payload: {
+            from: "requirements",
+            to: "estimation",
+            reason: "decision",
+          },
+          origin: "server",
+          requireUninterruptedSince: before,
+        },
+        {
+          type: "interviewer_turn",
+          payload: {
+            decision: {
+              action: "wait",
+              utterance: "",
+              revealConstraintIds: [],
+              evidenceEventIds: [],
+              rationaleCode: "requirement_gap",
+            },
+            basedOnVersion: before,
+            usage: { costUsd: 0 },
+          },
+          origin: "server",
+          requireUninterruptedSince: before,
+        },
+      ]);
+      expect(appended.map((event) => event.sequence)).toEqual([3, 4]);
+      const cold = new LedgerStore({ dir: h.dir, clock: h.clock });
+      expect(cold.state(h.sessionId)).toEqual(h.store.state(h.sessionId));
+      expect(cold.state(h.sessionId).phase).toBe("estimation");
+    } finally {
+      h.cleanup();
+    }
+  });
+
   it("rejects a candidate pause that carries effectiveAt", async () => {
     const h = await setup();
     try {
@@ -642,6 +731,33 @@ describe("cold load", () => {
       expect(again.events(h.sessionId)).toHaveLength(4);
       expect(again.state(h.sessionId)).toEqual(fresh.state(h.sessionId));
     } finally {
+      h.cleanup();
+    }
+  });
+
+  it("fails closed when the torn tail cannot be repaired", async () => {
+    const h = await setup();
+    const file = join(h.dir, `${h.sessionId}.jsonl`);
+    try {
+      await candidate(h);
+      writeFileSync(
+        file,
+        `${readFileSync(file, "utf8")}{"v":1,"eventId":"trunc`,
+      );
+      fs.chmodSync(file, 0o400);
+      const fresh = new LedgerStore({ dir: h.dir, clock: h.clock });
+      const cause = await Promise.resolve()
+        .then(() => fresh.state(h.sessionId))
+        .catch((error: unknown) => error);
+      expect(cause).toBeInstanceOf(LedgerError);
+      expect((cause as LedgerError).status).toBe(500);
+      expect((cause as LedgerError).code).toBe("storage_error");
+    } finally {
+      try {
+        fs.chmodSync(file, 0o600);
+      } catch {
+        // The file may not exist if setup failed.
+      }
       h.cleanup();
     }
   });

@@ -22,6 +22,8 @@ export interface OpenAITransportOptions {
   onCommit: () => void;
   peerFactory?: (config: RTCConfiguration) => RTCPeerConnection;
   fetchImpl?: typeof fetch;
+  /** Aborting cancels a pending connect and closes its peer and mic tracks. */
+  signal?: AbortSignal;
 }
 
 /** Opens one WebRTC transcription session and returns its connection handle. */
@@ -82,7 +84,11 @@ export async function connectOpenAIEars(
     options.onDisconnect(handle);
   };
 
+  const signal = options.signal;
   const waitForOpen = (): Promise<void> => {
+    if (signal?.aborted) {
+      return Promise.reject(new Error("Connection cancelled"));
+    }
     if (channel.readyState === "open") return Promise.resolve();
     return new Promise<void>((resolve, reject) => {
       let settled = false;
@@ -93,6 +99,7 @@ export async function connectOpenAIEars(
         channel.removeEventListener("open", onOpen);
         channel.removeEventListener("close", onClose);
         channel.removeEventListener("error", onError);
+        signal?.removeEventListener("abort", onAbort);
         outcome();
       };
       const onOpen = () => {
@@ -110,6 +117,11 @@ export async function connectOpenAIEars(
           reject(new Error("The transcription channel failed to open."));
         });
       };
+      const onAbort = () => {
+        finish(() => {
+          reject(new Error("Connection cancelled"));
+        });
+      };
       const timer = setTimeout(() => {
         finish(() => {
           reject(new Error("The transcription channel did not open in time."));
@@ -118,6 +130,7 @@ export async function connectOpenAIEars(
       channel.addEventListener("open", onOpen);
       channel.addEventListener("close", onClose);
       channel.addEventListener("error", onError);
+      signal?.addEventListener("abort", onAbort, { once: true });
     });
   };
 
@@ -134,14 +147,6 @@ export async function connectOpenAIEars(
     ) {
       options.onTranscript(parsed.transcript);
     }
-  });
-  channel.addEventListener("open", () => {
-    channel.send(
-      JSON.stringify({
-        type: "transcription_session.update",
-        session: { input_audio_format: "pcm16" },
-      }),
-    );
   });
   channel.addEventListener("close", () => {
     // A channel can close while the peer still looks connected (token expiry,
@@ -167,6 +172,7 @@ export async function connectOpenAIEars(
   });
 
   try {
+    if (signal?.aborted) throw new Error("Connection cancelled");
     const offer = await peer.createOffer();
     await peer.setLocalDescription(offer);
     const doFetch = options.fetchImpl ?? fetch;
@@ -179,6 +185,7 @@ export async function connectOpenAIEars(
           "content-type": "application/sdp",
         },
         body: offer.sdp ?? "",
+        ...(signal ? { signal } : {}),
       },
     );
     if (!response.ok) {
@@ -212,18 +219,32 @@ export function liveEars(input: {
     typeof EarsController
   >[0]["onProviderEvent"];
 }): EarsController {
+  const streams = new WeakMap<EarsConnection, MediaStream>();
   const controller: EarsController = new EarsController({
     onTranscript: input.onTranscript,
     onFallback: input.onFallback,
     onProviderEvent: input.onProviderEvent,
-    connect: async () => {
+    // Attach the mic monitor only once the controller accepts the connection,
+    // so a stale attempt resolving after resume cannot replace a healthy one.
+    onConnection: (connection) => {
+      const stream = streams.get(connection);
+      if (stream) input.onStream?.(stream);
+    },
+    connect: async (signal) => {
+      const cancelled = () => signal.aborted;
       const token = await input.mintToken();
       if (!token) throw new Error("Voice is unavailable");
+      if (cancelled()) throw new Error("Connection cancelled");
       const stream = await input.getStream();
+      if (cancelled()) {
+        for (const track of stream.getTracks()) track.stop();
+        throw new Error("Connection cancelled");
+      }
       const connection = await connectOpenAIEars({
         token: token.token,
         model: token.model,
         stream,
+        signal,
         // Route through the controller so blank transcripts are dropped.
         onTranscript: (text) => {
           controller.transcript(text);
@@ -233,12 +254,7 @@ export function liveEars(input: {
         },
         onCommit: () => undefined,
       });
-      try {
-        input.onStream?.(stream);
-      } catch (error) {
-        connection.close();
-        throw error;
-      }
+      streams.set(connection, stream);
       return connection;
     },
   });

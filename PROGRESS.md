@@ -199,6 +199,41 @@ Decisions:
 - An accepted `wait` decision stays stored as an `interviewer_turn` with empty utterance so it advances the gate and keeps its usage, but transcript views and the voice auto-speak path treat it as silence.
 - The post-P1 [review] work for this pass was done by a fresh-context reviewer subagent plus a scripted-case audit; no human gates changed, and H1–H5 remain pending.
 
+## Refinement pass 2: live contracts, reliability and next practice (post-P1)
+
+A second fresh-context review round (one reviewer subagent on `76e8edb` and one repo/script/UI audit) produced the findings below. Every finding was fixed except the paid-benchmark fidelity gap, which is recorded as TD-23; no contract, validator, budget, security or oracle rule was relaxed.
+
+Live contracts and paid scripts:
+- `lib/providers/voice.ts` now parses the official GA `POST /v1/realtime/client_secrets` response (`value` at top level, `expires_at` in Unix seconds; official realtime transcription guide checked 2026-12-16); provider and route fixtures use that shape and a nested-only legacy response is rejected. The data channel no longer sends the deprecated beta `transcription_session.update` event; the client secret already configures the session.
+- `bench.mjs` and `smoke-voice.mjs` load `.env.local` without overriding exported shell values. Bench pins the child server's `PROVIDER_MODE` to its own mode so a `.env.local` live setting cannot bypass the paid gate, requires `OPENAI_API_KEY` for live runs, tracks spend incrementally across turns and the nine consistency assessments, computes `evidenceDropPct` from stored assessments, requires every strong-vs-weak run pair to clear the direction target, and passes scripted turn flags. Smoke checks the production build and a free port before any paid TTS call, fails a zero-turn run, and reports generated-audio minutes beside the session estimate. Calibration defaults to `data/sessions`; the README quick start copies `.env.example` to `.env.local` before `npm run dev`. TD-23 covers the remaining bench fidelity gaps (fake-clock timestamps over real HTTP and a live model judge).
+
+Ledger, turn path and evaluation:
+- Cold-load tail repair fails closed with `storage_error` when truncation cannot be written; a valid final line missing its newline is terminated before the next append; `appendAll` validates and writes a decision's phase change, interviewer turn and ledger ops atomically under one lock; a transaction helper serializes hint check → level → append so concurrent hints advance 1, 2 and a pause cannot interleave.
+- The engine checks for pause/end/candidate-turn interruption before validation and before a retry (so an invalid response after pause+resume never pays a retry or appends rejections) and records usage for every discarded response.
+- The evaluator uses one retry allowance across wrong dimensions and dropped evidence (no third call); mixed-failure test added.
+- Active GET and JSON export reduce every rejected-decision reason to the fixed token `rejected` while active (raw is null), so model-provided ids/text never leave before the end; full events return after end.
+- `EarsController` aborts pending connect attempts on pause/stop/disconnect and invokes `onConnection` only for accepted connections; `liveEars` attaches the mic monitor only there and aborts pending WebRTC connections via the signal, preventing a stale attempt from replacing a healthy monitor.
+
+Intuitive and reliable room/debrief:
+- The room sends the live `candidateSpeaking` state from VAD and push-to-talk to `/turn`; a server-ended session (time, budget or another client) closes ears, mouth and mic and opens the debrief instead of leaving a dead room. Silent `wait` decisions settle the thinking indicator and clear stale voice timing.
+- Replay keys the whiteboard by diagram-revision event id so scrubbing redraws the correct scene; debrief node and edge evidence items now link to their replay event like quotes.
+- Debrief "Next practice" recommends the lowest observed drill area (or repeating a drill) and links to a prefilled 10-minute drill on the same card; setup validates `mode`, `focus`, `card`, `level` and `durationMin` query params against its options.
+
+Tests and evidence:
+- New e2e: canary audit (key absent from `.next/static`, response bodies, localStorage, data dir and server log; transcript present in the ledger and absent from the log), replay whiteboard changes across two revisions, server-ended redirect, next-practice prefill, plus the keyboard-only flow.
+- New unit/integration tests: GA client-secret response and legacy rejection, no deprecated data-channel event, ears abort/onConnection, store repair fail-closed/atomic batch, engine invalid-after-pause no-retry, single evaluation retry allowance, concurrent hint levels, smoke busy-port refusal.
+- `npm run verify` green in 97.4 s: typecheck, lint, format check, Jest 643/643 in 45 suites with 29 snapshots (`lib/interview` 95.95% lines / 90.21% branches), Python oracle 5/5, 12 cards clean, build under egress guard with 0 connections, bundle secret scan clean, annotation check clean, Playwright 23/23 (19 Chromium, 2 Firefox, 2 WebKit) and e2e server egress clean.
+- `npx jest tests/sessions --ci` 28 passed, 28 snapshots.
+- `PROVIDER_MODE=mock node scripts/bench.mjs` (with a temporary `.env.local` holding `PROVIDER_MODE=mock`, no shell provider env) exit 0: mode mock, 28 cases, `judgeCheck: true`, spend $0. With a temporary `.env.local` holding `PROVIDER_MODE=live` and `PAID_TESTS_BUDGET_USD=0`, bench refused with exit 1 before any call; smoke with `.env.local` funding `PAID_TESTS_BUDGET_USD=5` and an empty key exited 1 naming `OPENAI_API_KEY`.
+- Paid/live paths and H1–H5 remain unexecuted as before; paid spend is still $0.00.
+
+Decisions:
+- The direct WebRTC transcription connection relies on the client-secret session configuration and sends no beta session-update event; the GA response parse and fixture are cited from the official transcription guide checked 2026-12-16.
+- Active client projections are fully opaque for rejected decisions until the session ends; diagnostics/replay/export use the full events after `ended`.
+- The paid benchmark keeps its real-HTTP replay, now with correct turn flags and incremental spend tracking; fake-clock timestamp replay and the paid model leak judge are deferred in TD-23 with the H2 trigger.
+- The next-practice recommendation uses the rubric's four drill dimensions, breaks ties in rubric order, skips all-null assessments, and never invents a score.
+- H1–H5 remain pending; only a human marks a gate passed.
+
 ## Paid spend
 
 $0.00 of `PAID_TESTS_BUDGET_USD`.

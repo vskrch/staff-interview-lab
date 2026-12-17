@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 function smoke(env: Record<string, string>) {
   return spawnSync(process.execPath, ["scripts/smoke-voice.mjs"], {
@@ -20,6 +20,36 @@ describe("smoke:voice", () => {
     const result = smoke({ PAID_TESTS_BUDGET_USD: "5" });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("OPENAI_API_KEY");
+  });
+
+  it("refuses before spending when its port is already in use", async () => {
+    const holder = spawn(
+      process.execPath,
+      [
+        "-e",
+        "require('node:http').createServer((q,s)=>{s.writeHead(200,{'content-type':'application/json'});s.end('{}')}).listen(3200,'127.0.0.1',()=>console.log('ready'))",
+      ],
+      { stdio: ["ignore", "pipe", "pipe"] },
+    );
+    try {
+      await new Promise<void>((resolve, reject) => {
+        holder.once("error", reject);
+        holder.stdout.on("data", (chunk: Buffer) => {
+          if (String(chunk).includes("ready")) resolve();
+        });
+        holder.once("exit", (code) => {
+          reject(new Error(`helper server exited early: ${String(code)}`));
+        });
+      });
+      const result = smoke({
+        PAID_TESTS_BUDGET_USD: "5",
+        OPENAI_API_KEY: "sk-test-not-used",
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/port 3200/i);
+    } finally {
+      holder.kill("SIGTERM");
+    }
   });
 });
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowUpRight,
   AudioLines,
@@ -85,12 +85,37 @@ export function SetupForm({
   drillDurations: number[];
 }) {
   const router = useRouter();
-  const [cardId, setCardId] = useState(cards[0]?.id ?? "");
-  const [level, setLevel] = useState("senior");
-  const [duration, setDuration] = useState(45);
-  const [mode, setMode] = useState<SessionMode>("interview");
-  const [focus, setFocus] =
-    useState<(typeof DRILL_FOCUSES)[number]["value"]>("sizing");
+  const search = useSearchParams();
+  const requestedMode = search.get("mode");
+  const initialMode: SessionMode = modes.some(
+    (option) => option.value === requestedMode,
+  )
+    ? (requestedMode as SessionMode)
+    : "interview";
+  const requestedDuration = Number(search.get("durationMin"));
+  const initialDuration =
+    initialMode === "drill"
+      ? drillDurations.includes(requestedDuration)
+        ? requestedDuration
+        : (drillDurations[0] ?? 10)
+      : [30, 45, 60].includes(requestedDuration)
+        ? requestedDuration
+        : 45;
+  const [cardId, setCardId] = useState(
+    () =>
+      cards.find((card) => card.id === search.get("card"))?.id ??
+      cards[0]?.id ??
+      "",
+  );
+  const [level, setLevel] = useState(
+    search.get("level") === "staff" ? "staff" : "senior",
+  );
+  const [duration, setDuration] = useState(initialDuration);
+  const [mode, setMode] = useState<SessionMode>(initialMode);
+  const [focus, setFocus] = useState<(typeof DRILL_FOCUSES)[number]["value"]>(
+    DRILL_FOCUSES.find((option) => option.value === search.get("focus"))
+      ?.value ?? "sizing",
+  );
   const durations = mode === "drill" ? drillDurations : [30, 45, 60];
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);

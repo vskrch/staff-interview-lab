@@ -12,9 +12,9 @@ import type {
 
 /**
  * SPEC §11: hidden card fields stay on the server until the session ends. A
- * rejected decision's raw model output can echo hidden probe or constraint
- * text, and its reasons can name a constraint hidden at this level or a card
- * leak phrase, so before the end raw is null and those reasons are generalized.
+ * rejected decision's raw model output and reasons can echo hidden probe or
+ * constraint text (for example a model-provided id in a `constraint:unknown:`
+ * reason), so before the end they are reduced to fixed, non-descriptive values.
  */
 export function clientVisibleEvents(
   status: SessionStatus,
@@ -23,17 +23,12 @@ export function clientVisibleEvents(
   if (status === "ended") return [...events];
   return events.map((event) => {
     if (event.type !== "decision_rejected") return event;
-    const payload = event.payload;
     return {
       ...event,
       payload: {
-        ...payload,
+        ...event.payload,
         raw: null,
-        reasons: payload.reasons.map((reason) => {
-          if (reason.startsWith("constraint:level:")) return "constraint:level";
-          if (reason.startsWith("leak:")) return "leak";
-          return reason;
-        }),
+        reasons: ["rejected"],
       },
     };
   });

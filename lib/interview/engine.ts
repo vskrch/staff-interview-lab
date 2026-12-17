@@ -353,15 +353,46 @@ export class Engine {
       }
     };
 
+    const movedResult = (): TurnResult | null => {
+      const current = this.store.state(sessionId);
+      if (current.status !== "active") {
+        return {
+          gate: "hold",
+          interviewerTurn: null,
+          ended: current.status === "ended",
+        };
+      }
+      const moved = this.store
+        .events(sessionId)
+        .some(
+          (event) =>
+            event.sequence > basedOnVersion &&
+            (event.type === "candidate_turn" ||
+              event.type === "paused" ||
+              event.type === "resumed"),
+        );
+      if (!moved) return null;
+      const now = this.now();
+      const regate = decideGate(current, policy, now, {
+        candidateSpeaking: flags.candidateSpeaking,
+        interviewerSpeaking: flags.interviewerSpeaking,
+        explicitRequest: false,
+        decisionInFlight: false,
+      });
+      return { gate: regate, interviewerTurn: null, ended: false, stale: true };
+    };
+
+    const discardResult = async (usage: Usage): Promise<TurnResult | null> => {
+      const result = movedResult();
+      if (!result) return null;
+      await this.recordDiscardedUsage(sessionId, usage);
+      return result;
+    };
+
     const first = await call();
-    if (first === null) {
-      return this.stoppedResult(sessionId, gate);
-    }
-    const stoppedAfterFirst = this.inactiveResult(sessionId);
-    if (stoppedAfterFirst) {
-      await this.recordDiscardedUsage(sessionId, first.usage);
-      return stoppedAfterFirst;
-    }
+    if (first === null) return this.stoppedResult(sessionId, gate);
+    const discardedFirst = await discardResult(first.usage);
+    if (discardedFirst) return discardedFirst;
 
     const check = (raw: unknown) =>
       validateDecision({
@@ -385,20 +416,16 @@ export class Engine {
           usage,
         },
         origin: "server",
+        requireUninterruptedSince: basedOnVersion,
       });
       if (!rejected) {
         await this.recordDiscardedUsage(sessionId, usage);
-        return this.stoppedResult(sessionId, gate);
+        return movedResult() ?? this.stoppedResult(sessionId, gate);
       }
       const second = await call(accepted.reasons);
-      if (second === null) {
-        return this.stoppedResult(sessionId, gate);
-      }
-      const stoppedAfterSecond = this.inactiveResult(sessionId);
-      if (stoppedAfterSecond) {
-        await this.recordDiscardedUsage(sessionId, second.usage);
-        return stoppedAfterSecond;
-      }
+      if (second === null) return this.stoppedResult(sessionId, gate);
+      const discardedSecond = await discardResult(second.usage);
+      if (discardedSecond) return discardedSecond;
       usage = second.usage;
       accepted = check(second.object);
       if (!accepted.ok) {
@@ -411,40 +438,23 @@ export class Engine {
             usage,
           },
           origin: "server",
+          requireUninterruptedSince: basedOnVersion,
         });
         if (!rejectedAgain) {
           await this.recordDiscardedUsage(sessionId, usage);
-          return this.stoppedResult(sessionId, gate);
+          return movedResult() ?? this.stoppedResult(sessionId, gate);
         }
         return { gate, interviewerTurn: null, ended: false };
       }
     }
 
-    const latest = this.store.state(sessionId);
-    const interruptedSince = this.store
-      .events(sessionId)
-      .some(
-        (event) =>
-          event.sequence > basedOnVersion &&
-          (event.type === "paused" || event.type === "resumed"),
-      );
-    if (latest.lastCandidateSequence > basedOnVersion || interruptedSince) {
-      // A newer candidate turn, pause or resume landed while the brain worked;
-      // the pre-pause answer is stale and must not be committed.
-      await this.recordDiscardedUsage(sessionId, usage);
-      const now = this.now();
-      const regate = decideGate(latest, policy, now, {
-        candidateSpeaking: flags.candidateSpeaking,
-        interviewerSpeaking: flags.interviewerSpeaking,
-        explicitRequest: false,
-        decisionInFlight: false,
-      });
-      return { gate: regate, interviewerTurn: null, ended: false, stale: true };
-    }
-
     const decision: TurnDecision = accepted.decision;
-    if (decision.action === "transition" && decision.phase !== undefined) {
-      const changed = await this.appendWhileActive(sessionId, {
+    const latest = this.store.state(sessionId);
+    const batch: Omit<AppendInput, "requireStatus">[] = [];
+    const hasPhaseChange =
+      decision.action === "transition" && decision.phase !== undefined;
+    if (hasPhaseChange && decision.phase !== undefined) {
+      batch.push({
         type: "phase_changed",
         payload: {
           from: latest.phase,
@@ -454,25 +464,40 @@ export class Engine {
         origin: "server",
         requireUninterruptedSince: basedOnVersion,
       });
-      if (!changed) {
-        await this.recordDiscardedUsage(sessionId, usage);
-        return this.stoppedResult(sessionId, gate);
-      }
     }
-
-    const interviewerTurn = await this.appendWhileActive(sessionId, {
+    batch.push({
       type: "interviewer_turn",
       payload: { decision, basedOnVersion, usage },
       origin: "server",
       requireUninterruptedSince: basedOnVersion,
     });
-    if (!interviewerTurn) {
-      await this.recordDiscardedUsage(sessionId, usage);
-      return this.stoppedResult(sessionId, gate);
+    for (const op of decision.ledger ?? []) {
+      const type =
+        op.op === "assume"
+          ? "assumption_recorded"
+          : op.op === "retract"
+            ? "assumption_retracted"
+            : op.op === "contradiction"
+              ? "contradiction_flagged"
+              : "contradiction_repaired";
+      batch.push({
+        type,
+        payload: { text: op.text, eventIds: op.eventIds },
+        origin: "server",
+        requireUninterruptedSince: basedOnVersion,
+      });
     }
-
-    await this.appendLedgerOps(sessionId, decision);
-
+    const appended = await this.appendAllWhileActive(sessionId, batch);
+    if (!appended) {
+      await this.recordDiscardedUsage(sessionId, usage);
+      return movedResult() ?? this.stoppedResult(sessionId, gate);
+    }
+    const interviewerTurn = appended[hasPhaseChange ? 1 : 0];
+    if (!interviewerTurn) {
+      throw new Error(
+        "The decision batch did not include its interviewer turn",
+      );
+    }
     return { gate, interviewerTurn, ended: false };
   }
 
@@ -530,25 +555,24 @@ export class Engine {
     }
   }
 
-  private async appendLedgerOps(
+  /**
+   * Append a whole decision batch (phase change, turn and ledger ops) under one
+   * store lock, so a pause or end cannot split a committed decision in half.
+   */
+  private async appendAllWhileActive(
     sessionId: string,
-    decision: TurnDecision,
-  ): Promise<void> {
-    for (const op of decision.ledger ?? []) {
-      const type =
-        op.op === "assume"
-          ? "assumption_recorded"
-          : op.op === "retract"
-            ? "assumption_retracted"
-            : op.op === "contradiction"
-              ? "contradiction_flagged"
-              : "contradiction_repaired";
-      const appended = await this.appendWhileActive(sessionId, {
-        type,
-        payload: { text: op.text, eventIds: op.eventIds },
-        origin: "server",
-      });
-      if (!appended) return;
+    inputs: readonly Omit<AppendInput, "requireStatus">[],
+  ): Promise<SessionEvent[] | null> {
+    try {
+      return await this.store.appendAll(
+        sessionId,
+        inputs.map((input) => ({ ...input, requireStatus: "active" })),
+      );
+    } catch (error) {
+      if (error instanceof LedgerError && error.code === "state_conflict") {
+        return null;
+      }
+      throw error;
     }
   }
 

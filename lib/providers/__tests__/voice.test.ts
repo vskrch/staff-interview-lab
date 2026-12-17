@@ -52,11 +52,19 @@ describe("mintTranscriptionToken", () => {
       const href =
         typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
       calls.push({ url: href, init: init ?? {} });
+      // Official GA response shape (docs/realtime-transcription, checked
+      // 2026-12-16): { value, expires_at, session } with expires_at in seconds.
       return Promise.resolve(
         ok({
-          client_secret: {
-            value: "ek_test_secret",
-            expires_at: "2026-12-12T10:00:00Z",
+          value: "ek_test_secret",
+          expires_at: 1797069600,
+          session: {
+            type: "transcription",
+            audio: {
+              input: {
+                transcription: { model: "gpt-live-transcribe" },
+              },
+            },
           },
         }),
       );
@@ -70,7 +78,7 @@ describe("mintTranscriptionToken", () => {
     });
 
     expect(token.value).toBe("ek_test_secret");
-    expect(token.expiresAt).toBe("2026-12-12T10:00:00Z");
+    expect(token.expiresAt).toBe(new Date(1797069600 * 1000).toISOString());
     expect(token.model).toBe("gpt-live-transcribe");
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe(TRANSCRIPTION_URL);
@@ -139,5 +147,25 @@ describe("mintTranscriptionToken", () => {
       fetchImpl,
     }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(VoiceProviderError);
+  });
+
+  it("rejects the legacy nested client_secret shape", async () => {
+    const fetchImpl = (() =>
+      Promise.resolve(
+        ok({
+          client_secret: {
+            value: "ek_legacy",
+            expires_at: "2026-12-12T10:00:00Z",
+          },
+        }),
+      )) as typeof fetch;
+    await expect(
+      mintTranscriptionToken({
+        apiKey: "k",
+        model: "m",
+        keywords: [],
+        fetchImpl,
+      }),
+    ).rejects.toMatchObject({ code: "provider_error" });
   });
 });

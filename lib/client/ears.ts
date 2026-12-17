@@ -12,7 +12,9 @@ export interface EarsConnection {
 }
 
 export interface EarsHooks {
-  connect: () => Promise<EarsConnection>;
+  connect: (signal: AbortSignal) => Promise<EarsConnection>;
+  /** Called once a connection is accepted (not for stale or failed attempts). */
+  onConnection?: (connection: EarsConnection) => void;
   onTranscript?: (text: string) => void;
   onFallback?: (reason: string) => void;
   onProviderEvent?: (
@@ -55,6 +57,7 @@ export class EarsController {
    * itself instead of replacing a newer, healthy connection.
    */
   private generation = 0;
+  private pendingAbort: AbortController | null = null;
   private paused = false;
   private stopped = false;
 
@@ -81,26 +84,41 @@ export class EarsController {
     if (this.connection) return;
     if (this.pending) return this.pending;
     const generation = this.generation;
-    const run = this.connectWithRetries(generation).finally(() => {
-      if (this.pending === run) this.pending = null;
-    });
+    const abort = new AbortController();
+    this.pendingAbort = abort;
+    const run = this.connectWithRetries(generation, abort.signal).finally(
+      () => {
+        if (this.pendingAbort === abort) this.pendingAbort = null;
+        if (this.pending === run) this.pending = null;
+      },
+    );
     this.pending = run;
     return run;
   }
 
-  private async connectWithRetries(generation: number): Promise<void> {
+  private abortPending(): void {
+    this.pendingAbort?.abort();
+    this.pendingAbort = null;
+  }
+
+  private async connectWithRetries(
+    generation: number,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const cancelled = () => signal.aborted;
     for (let attempt = 0; attempt <= this.hooks.maxRetries; attempt += 1) {
-      if (this.stale(generation)) return;
+      if (this.stale(generation) || cancelled()) return;
       try {
-        const connection = await this.hooks.connect();
-        if (this.stale(generation)) {
+        const connection = await this.hooks.connect(signal);
+        if (this.stale(generation) || cancelled()) {
           connection.close();
           return;
         }
         this.connection = connection;
+        this.hooks.onConnection?.(connection);
         return;
       } catch (error) {
-        if (this.stale(generation)) return;
+        if (this.stale(generation) || cancelled()) return;
         this.hooks.onProviderEvent?.("error", {
           stage: "ears",
           attempt,
@@ -129,6 +147,7 @@ export class EarsController {
     this.connection = null;
     this.generation += 1;
     this.pending = null;
+    this.abortPending();
     current.close();
     await this.start();
   }
@@ -146,6 +165,7 @@ export class EarsController {
     this.paused = true;
     this.generation += 1;
     this.pending = null;
+    this.abortPending();
     const connection = this.connection;
     this.connection = null;
     connection?.close();
@@ -161,6 +181,7 @@ export class EarsController {
     this.stopped = true;
     this.generation += 1;
     this.pending = null;
+    this.abortPending();
     const connection = this.connection;
     this.connection = null;
     connection?.close();

@@ -37,6 +37,7 @@ Mock mode is the default. It needs no key and makes no network calls.
 ```sh
 git clone https://github.com/vskrch/staff-interview-lab.git
 cd staff-interview-lab
+cp .env.example .env.local
 npm ci
 npm run dev
 ```
@@ -92,16 +93,16 @@ The rubric is intentionally **uncalibrated** until human gate H4: the debrief sa
 npm run verify
 ```
 
-The last run on this tree: **green in 91.4 s**.
+The last run on this tree: **green in 97.4 s**.
 
 - Typecheck, ESLint and Prettier check.
-- Jest: **632 tests, 45 suites, 29 snapshots**.
+- Jest: **643 tests, 45 suites, 29 snapshots**.
 - Python policy oracle: 5 tests.
 - 12 content cards lint clean.
 - Next production build under an egress guard: no outbound connections.
 - Client-bundle secret scan: clean.
 - Annotation check: clean.
-- Playwright: **19 tests** — 15 Chromium flows on mocks, plus the text and P1 flows on Firefox and WebKit.
+- Playwright: **23 tests** — 19 Chromium flows on mocks, plus the text and P1 flows on Firefox and WebKit.
 - E2E server: no outbound connections.
 
 Useful subsets:

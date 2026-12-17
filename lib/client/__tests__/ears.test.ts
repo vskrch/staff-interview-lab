@@ -130,6 +130,28 @@ describe("EarsController", () => {
     expect(ears.connected).toBe(false);
   });
 
+  it("does not attach a connection that resolves after pause", async () => {
+    const gate = deferred<EarsConnection>();
+    const connection = fakeConnection();
+    const accepted: EarsConnection[] = [];
+    let seen: AbortSignal | undefined;
+    const ears = new EarsController({
+      connect: (signal) => {
+        seen = signal;
+        return gate.promise;
+      },
+      sleep: noSleep,
+      onConnection: (value) => accepted.push(value),
+    });
+    const run = ears.start();
+    ears.pause();
+    expect(seen?.aborted).toBe(true);
+    gate.resolve(connection);
+    await run;
+    expect(accepted).toEqual([]);
+    expect(connection.closed).toBe(1);
+  });
+
   it("ignores a disconnect reported by a stale connection", async () => {
     const first = fakeConnection();
     const second = fakeConnection();

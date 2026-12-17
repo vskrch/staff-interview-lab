@@ -571,8 +571,7 @@ describe("GET /api/sessions/:id", () => {
       expect(activeText).not.toContain("regions");
       expect(activeText).not.toContain("idempotency key");
       expect(activeText).not.toContain("secret hidden probe text");
-      expect(activeText).toContain("constraint:level");
-      expect(activeText).toContain("leak");
+      expect(activeText).toContain("rejected");
 
       const activeExport = await exportSession(
         new Request(
@@ -585,7 +584,7 @@ describe("GET /api/sessions/:id", () => {
       expect(activeExportText).not.toContain("regions");
       expect(activeExportText).not.toContain("idempotency key");
       expect(activeExportText).not.toContain("secret hidden probe text");
-      expect(activeExportText).toContain("leak");
+      expect(activeExportText).toContain("rejected");
 
       await h.store.append(sessionId, {
         type: "ended",

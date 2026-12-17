@@ -342,24 +342,36 @@ async function assessLocked(
       ...(state.config.mode === "drill" ? { expectedDimensionIds } : {}),
     });
 
-  let raw = await call([]);
-  let validated;
+  const raw = await call([]);
+  let validated: ReturnType<typeof validate> | null = null;
+  let retryReasons: string[] | null = null;
   try {
-    validated = validate(raw);
+    const first = validate(raw);
+    if (first.droppedCount > 0) retryReasons = first.reasons;
+    validated = first;
   } catch (error) {
     if (!(error instanceof AssessmentSchemaError)) throw error;
-    raw = await call(error.reasons);
-    validated = validate(raw);
+    retryReasons = error.reasons;
   }
 
-  if (validated.droppedCount > 0) {
+  // One retry allowance total (SPEC §8.2): a schema/dimension failure and an
+  // evidence-drop failure share the same retry, never a second or third call.
+  if (retryReasons !== null) {
+    const retry = await call(retryReasons);
     try {
-      const retry = await call(validated.reasons);
       validated = validate(retry);
     } catch (error) {
       if (!(error instanceof AssessmentSchemaError)) throw error;
+      if (validated === null) throw error;
       // Keep the first, already-validated assessment when the retry is worse.
     }
+  }
+  if (validated === null) {
+    throw new AssessmentError(
+      500,
+      "internal_error",
+      "Assessment not validated",
+    );
   }
 
   const event = await deps.store.append(sessionId, {

@@ -234,6 +234,28 @@ describe("POST /api/sessions/:id/hint", () => {
     }
   });
 
+  it("advances levels when hint requests run concurrently", async () => {
+    const h = install();
+    try {
+      const id = await create();
+      const [first, second] = await Promise.all([
+        postHint(id, HINTS[0]!),
+        postHint(id, HINTS[1]!),
+      ]);
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      expect(
+        [
+          first.body.event!.payload.level,
+          second.body.event!.payload.level,
+        ].sort(),
+      ).toEqual([1, 2]);
+      expect(h.store.state(id).hintCount).toBe(2);
+    } finally {
+      h.cleanup();
+    }
+  });
+
   it("returns the stored event for a repeated eventId and appends nothing", async () => {
     const h = install();
     try {

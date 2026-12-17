@@ -1,8 +1,10 @@
 import { spawn } from "node:child_process";
 import {
   existsSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -154,6 +156,43 @@ test("setup to interview to debrief", async ({ page }) => {
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Debrief" })).toBeVisible();
 
+  expect(foreign).toEqual([]);
+});
+
+test("the debrief recommends a focused drill and prefills setup", async ({
+  page,
+}) => {
+  const foreign: string[] = [];
+  await guardEgress(page, foreign);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start interview" }).click();
+  await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
+  const input = page.getByLabel("Your answer");
+  await input.fill(
+    "The outbox row is written in the same database as the event.",
+  );
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByLabel("Transcript")).toContainText("outbox row");
+  await page.getByRole("button", { name: "End", exact: true }).click();
+  await page.getByRole("button", { name: "End session" }).click();
+  await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
+  await expect(page.getByText(/2\.0 \/ 4 at 100% coverage/)).toBeVisible({
+    timeout: 20_000,
+  });
+  const next = page.getByRole("link", { name: /Start Capacity drill/ });
+  await expect(next).toBeVisible();
+  expect(await next.getAttribute("href")).toMatch(
+    /\/\?mode=drill&focus=sizing&card=.+&durationMin=10$/,
+  );
+  await next.click();
+  await page.waitForURL(/\/\?mode=drill&focus=sizing/);
+  await expect(
+    page.getByRole("radio", { name: "Drill", exact: true }),
+  ).toBeChecked();
+  await expect(
+    page.getByRole("radio", { name: "Sizing", exact: true }),
+  ).toBeChecked();
+  await expect(page.getByRole("radio", { name: "10 min" })).toBeChecked();
   expect(foreign).toEqual([]);
 });
 
@@ -425,6 +464,126 @@ test("whiteboard revisions are debounced, bound and restored", async ({
   expect(foreign).toEqual([]);
 });
 
+test("replay redraws the whiteboard when stepping across diagram revisions", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const foreign: string[] = [];
+  await guardEgress(page, foreign);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start interview" }).click();
+  await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
+
+  const fixture = JSON.parse(
+    readFileSync(
+      join(
+        process.cwd(),
+        "lib",
+        "interview",
+        "__tests__",
+        "fixtures",
+        "two-box-arrow.scene.json",
+      ),
+      "utf8",
+    ),
+  ) as Record<string, unknown>[];
+  const withoutArrow = fixture.filter((element) => element.type !== "arrow");
+  const graph = {
+    nodes: [{ id: "n1", label: "Outbox" }],
+    edges: [],
+    unknowns: [],
+  };
+  const revisions = await page.evaluate(
+    async ({ firstScene, secondScene, sharedGraph }) => {
+      const clientId = sessionStorage.getItem("interview-lab-client-id") ?? "";
+      const id = location.pathname.split("/").pop() ?? "";
+      const append = async (clientSeq: number, scene: unknown) => {
+        const response = await fetch(`/api/sessions/${id}/events`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            clientId,
+            eventId: crypto.randomUUID(),
+            type: "diagram_revision",
+            payload: { clientSeq, scene, graph: sharedGraph },
+          }),
+        });
+        if (!response.ok) {
+          throw new Error(`revision failed: ${String(response.status)}`);
+        }
+        const body = (await response.json()) as {
+          event: { sequence: number };
+        };
+        return body.event.sequence;
+      };
+      return [await append(1, firstScene), await append(2, secondScene)];
+    },
+    { firstScene: fixture, secondScene: withoutArrow, sharedGraph: graph },
+  );
+  const firstRevision = revisions[0];
+  expect(firstRevision).toBeDefined();
+
+  await page.getByRole("button", { name: "End", exact: true }).click();
+  await page.getByRole("button", { name: "End session" }).click();
+  await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("heading", { name: "Debrief" })).toBeVisible();
+
+  await page.goto(
+    `/sessions/${page.url().split("/").pop() ?? ""}/replay?at=${String(firstRevision)}`,
+  );
+  const board = page.getByTestId("whiteboard");
+  await expect(board).toBeVisible();
+  await page.waitForSelector(".excalidraw canvas", { state: "visible" });
+  await page.waitForLoadState("networkidle");
+  await page.waitForTimeout(800);
+  const counter = page.getByText(/Event \d+ of \d+/);
+  const counterBefore = await counter.textContent();
+  const before = await board.screenshot();
+  await page.keyboard.press("End");
+  await expect(counter).not.toHaveText(counterBefore ?? "");
+  await page.waitForTimeout(800);
+  const after = await board.screenshot();
+  expect(before.equals(after)).toBe(false);
+  expect(foreign).toEqual([]);
+});
+
+test("a server-ended session closes the room and opens the debrief", async ({
+  page,
+}) => {
+  const foreign: string[] = [];
+  await guardEgress(page, foreign);
+  await page.goto("/");
+  await page.getByRole("radio", { name: "Voice", exact: true }).check();
+  await page.getByRole("button", { name: "Start interview" }).click();
+  await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: "Enable voice" }).click();
+  await expect(page.getByText(/Voice ready \(mock\)/)).toBeVisible();
+  await page.evaluate(async () => {
+    const clientId = sessionStorage.getItem("interview-lab-client-id") ?? "";
+    const id = location.pathname.split("/").pop() ?? "";
+    const snapshot = (await fetch(
+      `/api/sessions/${id}?clientId=${clientId}`,
+    ).then((response) => response.json())) as {
+      state: { version: number };
+    };
+    const response = await fetch(`/api/sessions/${id}/events`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        clientId,
+        eventId: crypto.randomUUID(),
+        expectedVersion: snapshot.state.version,
+        type: "ended",
+        payload: { reason: "candidate" },
+      }),
+    });
+    if (!response.ok) throw new Error(`end failed: ${String(response.status)}`);
+  });
+  await page.waitForURL(/\/sessions\/[0-9a-f-]{36}$/);
+  await expect(page.getByRole("heading", { name: "Debrief" })).toBeVisible();
+  expect(foreign).toEqual([]);
+});
+
 test("the interviewer-unavailable banner appears after failures and clears", async ({
   page,
 }) => {
@@ -670,6 +829,127 @@ function walk(dir: string): string[] {
   }
   return out;
 }
+
+test("the canary key and transcript never leak", async ({ page }) => {
+  test.setTimeout(120_000);
+  const base = "http://127.0.0.1:3102";
+  const CANARY_KEY = "sk-proj-CANARYKEY0123456789abcdefCANARY";
+  const CANARY_TRANSCRIPT = "CANARY-TRANSCRIPT-9f43";
+  const dir = mkdtempSync(join(tmpdir(), "interview-lab-canary-"));
+  const dataDir = join(dir, "data");
+  let log = "";
+  const server = spawn(
+    process.execPath,
+    [
+      join(process.cwd(), "node_modules", "next", "dist", "bin", "next"),
+      "start",
+      "-p",
+      "3102",
+    ],
+    {
+      cwd: process.cwd(),
+      env: {
+        ...process.env,
+        PROVIDER_MODE: "mock",
+        LAB_DATA_DIR: dataDir,
+        OPENAI_API_KEY: CANARY_KEY,
+        PAID_TESTS_BUDGET_USD: "0",
+        NEXT_TELEMETRY_DISABLED: "1",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  const capture = (chunk: Buffer) => {
+    log += String(chunk);
+  };
+  server.stdout.on("data", capture);
+  server.stderr.on("data", capture);
+  const foreign: string[] = [];
+  try {
+    let up = false;
+    for (let attempt = 0; attempt < 80 && !up; attempt += 1) {
+      try {
+        const response = await fetch(`${base}/api/budget`);
+        if (response.ok) up = true;
+      } catch {
+        // The server is still starting.
+      }
+      if (!up) await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    expect(up).toBe(true);
+
+    await guardEgress(page, foreign);
+    const bodyReads: Promise<string>[] = [];
+    page.on("response", (response) => {
+      if (!response.url().startsWith(base)) return;
+      bodyReads.push(
+        response
+          .body()
+          .then((body) => body.toString("latin1"))
+          .catch(() => ""),
+      );
+    });
+
+    await page.goto(`${base}/`);
+    await page.getByRole("radio", { name: "Text", exact: true }).check();
+    await page.getByRole("button", { name: "Start interview" }).click();
+    await page.waitForURL(/\/interview\/[0-9a-f-]{36}$/);
+    const input = page.getByLabel("Your answer");
+    await input.fill(`My answer mentions ${CANARY_TRANSCRIPT} end to end.`);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(page.getByLabel("Transcript")).toContainText(
+      CANARY_TRANSCRIPT,
+    );
+    await page.evaluate(async () => {
+      await fetch("/api/sessions").then((response) => response.json());
+    });
+    const localStorageDump = JSON.stringify(
+      await page.evaluate(() => {
+        const values: Record<string, string> = {};
+        for (let index = 0; index < window.localStorage.length; index += 1) {
+          const key = window.localStorage.key(index);
+          if (key !== null) {
+            values[key] = window.localStorage.getItem(key) ?? "";
+          }
+        }
+        return values;
+      }),
+    );
+    expect(localStorageDump).not.toContain(CANARY_KEY);
+    expect(await page.content()).not.toContain(CANARY_KEY);
+
+    const canaryBytes = Buffer.from(CANARY_KEY);
+    for (const file of walk(join(process.cwd(), ".next", "static"))) {
+      expect(readFileSync(file).includes(canaryBytes)).toBe(false);
+    }
+    const dataFiles = walk(dataDir);
+    expect(dataFiles.some((file) => file.endsWith(".jsonl"))).toBe(true);
+    let ledgerText = "";
+    for (const file of dataFiles) {
+      const content = readFileSync(file, "utf8");
+      expect(content).not.toContain(CANARY_KEY);
+      if (file.endsWith(".jsonl")) ledgerText += content;
+    }
+    expect(ledgerText).toContain(CANARY_TRANSCRIPT);
+
+    const bodies = await Promise.all(bodyReads);
+    expect(bodies.join("\n")).not.toContain(CANARY_KEY);
+    expect(log).not.toContain(CANARY_KEY);
+    expect(log).not.toContain(CANARY_TRANSCRIPT);
+    expect(foreign).toEqual([]);
+  } finally {
+    if (server.exitCode === null) {
+      await new Promise<void>((resolve) => {
+        server.once("exit", () => {
+          resolve();
+        });
+        server.kill("SIGTERM");
+        setTimeout(resolve, 2000);
+      });
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("push-to-talk commits one turn and stores no audio", async ({ page }) => {
   const foreign: string[] = [];

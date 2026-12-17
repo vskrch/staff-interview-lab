@@ -190,6 +190,49 @@ describe("connectOpenAIEars", () => {
     }
   });
 
+  it("does not send the deprecated beta transcription update", async () => {
+    const channel = new FakeChannel("open");
+    const { peer } = fakePeer(channel);
+    const { stream } = fakeStream();
+    const fetchImpl = (() =>
+      Promise.resolve(new Response("answer"))) as typeof fetch;
+    await connectOpenAIEars({
+      ...options,
+      stream,
+      onTranscript: () => undefined,
+      onDisconnect: () => undefined,
+      onCommit: () => undefined,
+      peerFactory: () => peer,
+      fetchImpl,
+    });
+    channel.emit("open");
+    expect(channel.sent).toEqual([]);
+  });
+
+  it("aborts a pending connect and closes the peer when signalled", async () => {
+    const channel = new FakeChannel("connecting");
+    const { peer } = fakePeer(channel);
+    const { stream, stop } = fakeStream();
+    const fetchImpl = (() =>
+      Promise.resolve(new Response("answer"))) as typeof fetch;
+    const abort = new AbortController();
+    const pending = connectOpenAIEars({
+      ...options,
+      stream,
+      onTranscript: () => undefined,
+      onDisconnect: () => undefined,
+      onCommit: () => undefined,
+      peerFactory: () => peer,
+      fetchImpl,
+      signal: abort.signal,
+    });
+    await tick();
+    abort.abort();
+    await expect(pending).rejects.toThrow(/cancelled/i);
+    expect(peer.close).toHaveBeenCalled();
+    expect(stop).toHaveBeenCalled();
+  });
+
   it("reports a failed transport immediately", async () => {
     const channel = new FakeChannel();
     const { peer, setState } = fakePeer(channel);

@@ -8,7 +8,7 @@ from [`lib/providers/capabilities.ts`](../lib/providers/capabilities.ts).
 
 | Item | Status | Evidence |
 |---|---|---|
-| 1. Fresh clone `npm ci && npm run verify` is green; the quick start serves on 127.0.0.1:3000 | Verified | `/tmp/lab-fresh` clone: `npm ci` and `npm run verify` exit 0 in 76.2 s; `npm run dev` shows the Mock provider badge with no key and no page errors |
+| 1. Fresh clone `npm ci && npm run verify` is green; the quick start serves on 127.0.0.1:3000 | Verified | `/tmp/lab-fresh` clone: `cp .env.example .env.local`, `npm ci` and `npm run verify` exit 0 in 76.2 s; `npm run dev` shows the Mock provider badge with no key and no page errors |
 | 2. T1–T15 done or waiting only on a human gate | Verified | PROGRESS.md rows; H1/H2/H5 open, H3 non-blocking, H4 after P0 |
 | 3. Playwright on mocks: setup → text interview with whiteboard → end → debrief → export → delete | Verified | `the P0 journey` e2e, 1 test |
 | 4. A 60-minute fake-clock session ends on time; replaying its ledger reproduces equal state | Verified | `store`/`fold` tests: 20-seed reload equivalence and the 30/45/60 wrap-up cases |
@@ -43,12 +43,13 @@ from [`lib/providers/capabilities.ts`](../lib/providers/capabilities.ts).
 
 ## Verification
 
-- `npm run verify`: green in 91.4 s on the main tree (limit 10 minutes); the
+- `npm run verify`: green in 97.4 s on the main tree (limit 10 minutes); the
   P0 fresh-clone run was green in 76.2 s.
-- Jest: 632 tests, 45 suites, 29 snapshots.
-- Playwright: 19 tests: 15 Chromium (mocks), 2 Firefox and 2 WebKit,
-  covering the P0 text flow, the keyboard-only flow and the P1
-  guided/replay/drill text flow.
+- Jest: 643 tests, 45 suites, 29 snapshots.
+- Playwright: 23 tests: 19 Chromium (mocks), 2 Firefox and 2 WebKit,
+  covering the P0 text flow, the keyboard-only flow, the next-practice
+  recommendation, replay whiteboard redraw, server-ended redirect, the canary
+  audit and the P1 guided/replay/drill text flow.
 - Coverage thresholds hold: `lib/interview` 95% lines / 90% branches.
 - Scripted cases: 28, all passing.
 - Python oracle: 5 tests.
@@ -93,6 +94,8 @@ Every open item from [TECH_DEBT.md](TECH_DEBT.md) with its trigger:
 | TD-19 | JSONL has no cross-session queries | Search needed or 1,000 sessions |
 | TD-20 | Not multi-user | Decision to host |
 | TD-21 | Excalidraw Firebase public key | Excalidraw upgrade |
+| TD-22 | Excalidraw's unlabeled controls | Excalidraw upgrade or whiteboard accessibility requirement |
+| TD-23 | Paid bench fidelity (clock and live judge) | Before relying on H2 benchmark numbers |
 
 ## Held for a trigger (SPEC §16.5)
 

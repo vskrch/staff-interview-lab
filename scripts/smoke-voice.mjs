@@ -6,6 +6,7 @@
  */
 import { spawn } from "node:child_process";
 import {
+  existsSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -13,8 +14,33 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromium } from "@playwright/test";
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+/** Load .env.local like Next does, without overriding exported shell values. */
+function loadDotEnvLocal() {
+  const file = join(repoRoot, ".env.local");
+  if (!existsSync(file)) return;
+  for (const line of readFileSync(file, "utf8").split(/\r?\n/)) {
+    const match = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/.exec(line);
+    if (!match) continue;
+    const key = match[1];
+    if (!key || process.env[key] !== undefined) continue;
+    let value = match[2] ?? "";
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    process.env[key] = value;
+  }
+}
+
+loadDotEnvLocal();
 
 const budget = Number(process.env.PAID_TESTS_BUDGET_USD ?? "0");
 if (!(budget > 0)) {
@@ -122,20 +148,28 @@ function spend(events) {
 }
 
 async function main() {
-  if (
-    !(await fetch(`http://127.0.0.1:${PORT}/api/budget`)
-      .then(() => true)
-      .catch(() => false))
-  ) {
-    // Server is not running; the paid path expects a built app.
+  // Validate the local prerequisites before any paid call: a production build
+  // must exist and the smoke port must be free for its own server.
+  if (!existsSync(join(repoRoot, ".next", "BUILD_ID"))) {
     console.error(
-      "smoke:voice needs the app built and stopped before it starts.",
+      "smoke:voice needs a production build; run `npm run build` first.",
+    );
+    process.exit(1);
+  }
+  const portBusy = await fetch(`http://127.0.0.1:${String(PORT)}/api/budget`)
+    .then(() => true)
+    .catch(() => false);
+  if (portBusy) {
+    console.error(
+      `smoke:voice needs port ${String(PORT)} free; stop the app already listening there.`,
     );
     process.exit(1);
   }
   const pcmParts = [];
   for (const phrase of PHRASES) pcmParts.push(await tts(phrase));
   writeFileSync(wavPath, sessionAudio(pcmParts));
+  const generatedAudioSeconds =
+    pcmParts.reduce((total, part) => total + part.length, 0) / 2 / 24_000;
 
   const server = spawn("npm", ["run", "start", "--", "-p", String(PORT)], {
     env: {
@@ -199,8 +233,12 @@ async function main() {
           p95Ms: pick(0.95),
           spendUsd: Number(costs.toFixed(4)),
           sessionMinutes: minutes,
+          generatedAudioSeconds: Number(generatedAudioSeconds.toFixed(1)),
+          generatedAudioMinutes: Number(
+            (generatedAudioSeconds / 60).toFixed(2),
+          ),
           billedTranscriptionMinutes: minutes,
-          note: "Billed minutes assume one continuous live transcription connection (TD-8).",
+          note: "Billed minutes assume one continuous live transcription connection; compare with generated audio to see silence billing (TD-8).",
           budgetUsd: budget,
         },
         null,
@@ -209,6 +247,10 @@ async function main() {
     );
     if (costs > budget) {
       console.error("smoke:voice overspent its budget.");
+      process.exitCode = 1;
+    }
+    if (latency.length === 0) {
+      console.error("smoke:voice produced no voice turns.");
       process.exitCode = 1;
     }
   } finally {

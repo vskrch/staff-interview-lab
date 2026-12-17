@@ -28,7 +28,8 @@ export interface MintTokenInput {
 }
 
 interface ClientSecretsResponse {
-  client_secret?: { value?: unknown; expires_at?: unknown };
+  value?: unknown;
+  expires_at?: unknown;
   session?: { model?: unknown };
 }
 
@@ -106,19 +107,22 @@ export async function mintTranscriptionToken(
   } catch {
     throw new VoiceProviderError("provider_error", "Invalid token response.");
   }
-  const value = parsed.client_secret?.value;
+  const value = parsed.value;
   if (typeof value !== "string" || value === "") {
     throw new VoiceProviderError(
       "provider_error",
       "The transcription provider returned no client secret.",
     );
   }
+  // The GA response carries top-level `value` and Unix-seconds `expires_at`
+  // (checked against the official realtime transcription guide 2026-12-16).
+  const expiresAt =
+    typeof parsed.expires_at === "number" && Number.isFinite(parsed.expires_at)
+      ? new Date(parsed.expires_at * 1000).toISOString()
+      : null;
   return {
     value,
-    expiresAt:
-      typeof parsed.client_secret?.expires_at === "string"
-        ? parsed.client_secret.expires_at
-        : null,
+    expiresAt,
     model: input.model,
   };
 }
